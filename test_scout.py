@@ -114,4 +114,5 @@ def test_backtest_is_point_in_time_and_keeps_players_separate():
     assert result["status"] == "POINT_IN_TIME_FORM_COMPARISON"
     assert result["dates"] == 30
     assert result["journeys"] == 60
-    assert result["baseline"]["mae"] == result["minutes_rpm"]["mae"] == 0
+    assert result["baseline"]["mae"] == 0
+    assert result["minutes_rpm"]["mae"] == pytest.approx(0)

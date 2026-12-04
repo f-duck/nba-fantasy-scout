@@ -1,0 +1,92 @@
+/**
+ * Live browser recipe. Set NBA_SCOUT_PLAYWRIGHT to the absolute path of
+ * playwright/index.mjs when Playwright is installed outside the project.
+ */
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+
+const profilePath=new URL('../.local-profile.json',import.meta.url);
+const profile=JSON.parse(await readFile(profilePath,'utf8'));
+const playwright=process.env.NBA_SCOUT_PLAYWRIGHT
+  ? pathToFileURL(process.env.NBA_SCOUT_PLAYWRIGHT).href : 'playwright';
+const {chromium,devices}=await import(playwright);
+const browser=await chromium.launch({executablePath:process.env.NBA_SCOUT_CHROME || undefined,headless:true});
+const mobile=await browser.newContext({...devices['iPhone 13'],ignoreHTTPSErrors:false});
+const app=await mobile.newPage();
+const base=process.env.NBA_SCOUT_URL || 'https://f-duck.github.io/nba-fantasy-scout/';
+const critical=[];
+app.on('pageerror',error=>critical.push(error.message));
+
+try {
+  const response=await app.goto(base+'#parametres',{waitUntil:'networkidle'});
+  assert.equal(response.status(),200);
+  await app.getByRole('heading',{name:'Paramètres',exact:true}).waitFor();
+  await app.locator('[name=league]').fill(profile.league);
+  await app.locator('[name=manager]').fill(profile.manager);
+  await app.locator('[name=sorare]').fill(profile.sorare);
+  await app.locator('[name=overrides]').fill('Victor Wembanyama = 15\nMiles Bridges = 15');
+  await app.getByRole('button',{name:'Enregistrer',exact:true}).click();
+  await app.waitForFunction(()=>document.querySelector('#status').textContent.includes('enregistrés'));
+  await app.getByRole('link',{name:'Tableau de bord',exact:true}).click();
+  await app.getByRole('button',{name:'Actualiser',exact:true}).click();
+  await app.getByRole('button',{name:'Actualiser',exact:true}).waitFor({timeout:180000});
+  const refreshStatus=await app.locator('#status').textContent();
+  await app.getByRole('link',{name:'Sleeper',exact:true}).click();
+  await app.getByRole('heading',{name:'Mon effectif',exact:true}).waitFor();
+  assert.match(await app.locator('summary').allTextContents().then(x=>x.join(' ')),/28 règles/);
+  const sleeper=await app.locator('.score').first().textContent();
+  assert.match(sleeper,/\d.*–.*\d/);
+  const scoutRows=await app.locator('table').last().locator('tbody tr').count();
+  assert(scoutRows>=1);
+  assert(await app.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'overflow horizontal de la page');
+
+  await app.getByRole('link',{name:'Recherche',exact:true}).click();
+  await app.locator('[name=player0]').fill("Kel'el Ware");
+  await app.locator('[name=player1]').fill('Miles Bridges');
+  await app.locator('[name=player2]').fill('Jarrett Allen');
+  await app.getByRole('button',{name:'Analyser',exact:true}).click();
+  await app.locator('.compare article').last().waitFor({timeout:180000});
+  const analysed=await app.locator('.compare h2').allTextContents();
+  assert.equal(analysed.length,3);
+  assert.match(analysed[0],/Ware/);
+  assert.match(await app.locator('.compare').textContent(),/Dix dernières performances observées/);
+  await app.locator('[data-watch]').first().click();
+
+  await app.getByRole('link',{name:'Sorare',exact:true}).click();
+  await app.getByRole('heading',{name:'Sorare NBA',exact:true}).waitFor();
+  const inventory=await app.locator('article').first().textContent();
+  assert.match(inventory,/\d{3,4} cartes/);
+  if(process.env.NBA_SCOUT_WINDOW_START && process.env.NBA_SCOUT_WINDOW_END) {
+    await app.locator('[name=manualCompetition]').fill('Divination · simulation');
+    await app.locator('[name=manualWeek]').fill('124');
+    await app.locator('[name=start]').fill(process.env.NBA_SCOUT_WINDOW_START);
+    await app.locator('[name=end]').fill(process.env.NBA_SCOUT_WINDOW_END);
+    await app.locator('[name=favourites]').fill('Victor Wembanyama, Luka Dončić');
+    await app.locator('[name=required]').fill('Victor Wembanyama, Miles Bridges');
+    await app.getByRole('button',{name:'Optimiser',exact:true}).click();
+    await app.waitForFunction(()=>/simulés|Aucune composition|Vérifiez/.test(document.querySelector('#status').textContent),{},{timeout:90000});
+    const result=await app.locator('#status').textContent();
+    const lineups=await app.locator('.grid article').allTextContents();
+    console.log(JSON.stringify({sorareSimulation:result,lineups:await app.locator('.score').allTextContents(),
+      firstLineup:lineups[0]?.replace(/\s+/g,' '),requiredField:await app.locator('[name=required]').inputValue()}));
+    assert.match(result,/4 objectifs simulés/);
+    for (const lineup of lineups) {
+      assert.match(lineup,/Wembanyama/);
+      assert.match(lineup,/Miles Bridges/);
+    }
+  }
+
+  await app.evaluate(()=>navigator.serviceWorker.ready);
+  await app.reload({waitUntil:'networkidle'});
+  await app.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  await mobile.setOffline(true);
+  await app.reload({waitUntil:'domcontentloaded'});
+  await app.getByRole('heading',{name:'Sorare NBA',exact:true}).waitFor();
+  assert.match(await app.locator('article').first().textContent(),/\d{3,4} cartes/);
+  assert.deepEqual(critical,[]);
+  console.log(JSON.stringify({refreshStatus,sleeper,scoutRows,analysed,inventory:inventory.trim(),offline:true,
+    viewport:await app.evaluate(()=>innerWidth),noPageErrors:true}));
+} finally {
+  await browser.close();
+}

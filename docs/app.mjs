@@ -259,8 +259,8 @@ function sorarePage() {
   const optimized=lineupResults.map(row=>cardTitle(row.label,`
     <p class="score">${number(row.central)} pts</p><p>${number(row.stars)} ★ · haut historique modélisé ${number(row.upside)} pts
     ${row.target==null?'':` · objectif ${number(row.target,0)} · ${row.central>=row.target?'atteint en projection':'écart '+number(row.target-row.central)+' pts'}`}</p>
-    ${list(row.cards.map(c=>{const p=c.basketballPlayer,b=c.projection.bonuses, local=findPlayer(p.displayName);return
-      `<div class="row">${local?actions(local.id):esc(p.displayName)}<strong>${number(c.projection.central)} pts · ${number(c.gameplayTierStars)} ★</strong></div>
+    ${list(row.cards.map(c=>{const p=c.basketballPlayer,b=c.projection.bonuses, local=findPlayer(p.displayName);
+      return `<div class="row">${local?actions(local.id):esc(p.displayName)}<strong>${number(c.projection.central)} pts · ${number(c.gameplayTierStars)} ★</strong></div>
       <small>${esc(c.cardEditionName??c.rarityTyped)} · Divination ${b.divination==null?'—':number(100*b.divination,0)+' %'} · classique ${b.classic==null?'—':number(100*b.classic,1)+' %'}
       · ${c.projection.gameCount} match(s) modélisé(s)${c.projection.coverage?'':' · couverture partielle'}
       · projection GW Sorare ${number(c.projection.classicSource)}</small>`;}))}`)).join('');

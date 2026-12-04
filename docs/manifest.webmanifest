@@ -1,0 +1,16 @@
+{
+  "id": "./",
+  "name": "NBA Fantasy Scout",
+  "short_name": "NBA Scout",
+  "description": "Scouting NBA Fantasy Sleeper et Sorare",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#111717",
+  "background_color": "#111717",
+  "icons": [
+    {"src":"./icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
+    {"src":"./icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}
+  ]
+}

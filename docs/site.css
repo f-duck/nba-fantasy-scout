@@ -1,0 +1,77 @@
+:root {
+  color-scheme: dark;
+  --bg: #111717;
+  --panel: #192221;
+  --panel-alt: #202c29;
+  --line: #36443f;
+  --ink: #f3f5e8;
+  --muted: #b6c4b8;
+  --accent: #d7ed95;
+  --warn: #f4cba7;
+  font: 16px/1.55 system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+}
+* { box-sizing: border-box }
+body { margin: 0; color: var(--ink); background: var(--bg) }
+a { color: var(--accent) }
+button, input, select, textarea { font: inherit }
+button, a, input, select, textarea { -webkit-tap-highlight-color: transparent }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px }
+.top, nav, main, footer { padding-inline: max(1rem, calc((100% - 78rem) / 2)) }
+.top { display: flex; align-items: center; justify-content: space-between; gap: .75rem; min-height: 5.4rem; padding-top: env(safe-area-inset-top); border-bottom: 1px solid var(--line) }
+.brand { display: flex; align-items: center; gap: .65rem; color: var(--ink); font-weight: 780; text-decoration: none; line-height: 1.17 }
+.brand img { border-radius: .7rem }
+.brand small { display: block; color: var(--muted); font-weight: 500; margin-top: .2rem }
+nav { display: flex; gap: .45rem; overflow-x: auto; margin-block: .6rem 0; scrollbar-width: thin }
+nav a { flex: 0 0 auto; display: grid; place-items: center; min-height: 2.8rem; color: var(--muted); text-decoration: none; padding: .45rem .8rem; border-radius: .6rem; font-size: .92rem }
+nav a[aria-current] { color: var(--ink); background: var(--panel-alt); font-weight: 700 }
+h1 { margin: .25rem 0 .45rem; font-size: clamp(2.05rem, 5vw, 3.65rem); line-height: 1.04; letter-spacing: -.055em }
+h2 { font-size: 1.25rem; line-height: 1.22; margin: 0 0 .7rem }
+h3 { font-size: 1.07rem; line-height: 1.25; margin: 0 0 .4rem }
+p { margin: .4rem 0 .75rem }
+small, .muted, .status, footer { color: var(--muted) }
+.status { min-height: 1.55rem; margin-block: .8rem }
+.grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 22rem),1fr)); gap: .75rem }
+.stack { display: grid; gap: .85rem; margin-block: 1rem }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: .95rem; padding: 1rem; min-width: 0 }
+.hero { background: linear-gradient(132deg,#283b25 0%,#1d2b24 55%,#191f1f 100%); padding: clamp(1.15rem,4vw,2.4rem); border-color: #4a5943 }
+.eyebrow { color: var(--accent); text-transform: uppercase; letter-spacing: .12em; font-weight: 700; font-size: .84rem; margin: 0 0 .55rem }
+.score { font-size: clamp(1.65rem,5vw,2.7rem); color: var(--accent); font-weight: 800; font-variant-numeric: tabular-nums }
+.pill { display: inline-block; border: 1px solid var(--line); border-radius: 2rem; padding: .13rem .54rem; color: var(--muted); font-size: .83rem }
+.warn { color: var(--warn) }
+.list { list-style: none; padding: 0; margin: 0 }
+.list li { border-top: 1px solid var(--line); padding-block: .6rem }
+.list li:first-child { border-top: 0 }
+.row { display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; flex-wrap: wrap }
+.controls { display: flex; flex-wrap: wrap; align-items: end; gap: .55rem }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap: .65rem }
+label { display: grid; gap: .22rem; color: var(--muted); font-size: .93rem }
+input, select, textarea { width: 100%; color: var(--ink); border: 1px solid #5b6d62; background: #101817; border-radius: .5rem; min-height: 2.75rem; padding: .4rem .55rem; font-size: 1rem }
+input[type=checkbox] { width: 1.2rem; min-height: 1.2rem; accent-color: var(--accent) }
+.checkbox { display: flex; align-items: center; gap: .5rem; margin-block: .7rem }
+textarea { resize: vertical }
+button, .button { padding: .5rem .85rem; min-height: 2.75rem; color: var(--ink); background: var(--panel-alt); border: 1px solid #5b6d62; border-radius: .55rem; cursor: pointer; font-weight: 675 }
+.primary { color: #141d0f; background: var(--accent); border-color: var(--accent) }
+button:disabled { opacity: .6; cursor: wait }
+.text-button { min-height: 2.75rem; background: transparent; padding: 0; border: 0; color: var(--accent); text-align: left }
+.num { font-variant-numeric: tabular-nums; white-space: nowrap }
+.metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(7.5rem,1fr)); gap: .35rem .8rem; margin: .7rem 0 }
+.metrics div { padding: .34rem 0; border-bottom: 1px solid var(--line) }
+.metrics dt { color: var(--muted); font-size: .85rem }
+.metrics dd { margin: 0; font-weight: 700 }
+.table-wrap { overflow-x: auto }
+table { border-collapse: collapse; width: 100%; text-align: left; font-variant-numeric: tabular-nums }
+th,td { border-bottom: 1px solid var(--line); padding: .48rem .5rem; vertical-align: middle }
+th { color: var(--muted); font-size: .88rem }
+td:first-child, th:first-child { padding-left: 0 }
+summary { cursor: pointer; color: var(--accent); padding-block: .4rem }
+.compare { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap: .7rem }
+.chips { display: flex; flex-wrap: wrap; gap: .45rem }
+footer { margin-top: 1.4rem; padding-bottom: max(1rem,env(safe-area-inset-bottom)); font-size: .88rem }
+@media(max-width: 420px) {
+  nav { padding-inline: .5rem }
+  nav a { padding-inline: .55rem; font-size: .85rem }
+  .brand { font-size: .94rem }
+  .brand small { font-size: .78rem }
+  .top button { padding-inline: .57rem }
+  .panel { padding: .85rem }
+}

@@ -1,0 +1,10 @@
+/runs/
+/data/
+__pycache__/
+.pytest_cache/
+.env*
+.DS_Store
+.wrangler/
+node_modules/
+dist/
+/.local-profile.json

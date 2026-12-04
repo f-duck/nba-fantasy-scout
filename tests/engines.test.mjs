@@ -1,0 +1,104 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { dayInParis, nightKey, fantasy, parseBox, evaluatePlayer, optimize, cardBonus,
+  aggregate, cardProjection } from '../docs/engines.mjs';
+import { handle } from '../edge/worker.mjs';
+
+test('France overnight date remains attached to previous scouting evening',()=>{
+  assert.equal(dayInParis('2026-12-05T00:30:00Z'),'2026-12-05');
+  assert.equal(nightKey('2026-12-05T00:30:00Z'),'2026-12-04');
+});
+
+test('dynamic scoring preserves bonus stacking and identifies missing active fields',()=>{
+  const game={id:'1',date:'2026-12-02T00:30Z',home:{code:'MIL'},away:{code:'WAS'},completed:true};
+  const labels=['MIN','PTS','FG','3PT','FTA','REB','AST','STL','BLK','TO'];
+  const athlete={athlete:{displayName:"Kel’el Ware",id:'abc'},starter:true,stats:['35:30','50','16-22','5-8','0','20','15','2','1','2']};
+  const payload={boxscore:{players:[{team:{abbreviation:'MIL'},statistics:[{labels,athletes:[athlete]}]}]}};
+  const row=parseBox(game,payload).teams[0].rows[0];
+  assert.equal(row.minutes,35.5);
+  assert.equal(row.key,'kelelware');
+  assert.equal(row.stats.bonus_pt_40p,1);
+  assert.equal(row.stats.bonus_pt_50p,1);
+  assert.equal(row.stats.td,1);
+  assert.deepEqual(fantasy(row.stats,{pts:1,tpm:1,dd:1,td:1,bonus_pt_40p:2,bonus_pt_50p:2,tf:-1}),{score:61,missing:['tf']});
+});
+
+test('absence split requires recorded inactive rows and excludes future games',()=>{
+  const make=(i,minutes,played=true)=>({
+    id:String(i),completed:true,date:`2026-11-${i<10?'0':''}${i}T02:00:00Z`,
+    home:{code:'MIL',points:100},away:{code:'NYK',points:104},
+    teams:[{code:'MIL',possessions:100,rows:[
+      {key:'replacement',played:true,minutes,starter:false,stats:{pts:minutes}},
+      {key:'starter',played,starter:played,minutes:played?35:0,stats:{pts:20}},
+    ]},{code:'NYK',possessions:100,rows:[]}],
+  });
+  const boxes=[...Array.from({length:6},(_,i)=>make(20+i,i<3?18:26,i<3)),make(29,48)];
+  const p=evaluatePlayer({player:{id:1,full_name:'Replacement',team:'MIL'},boxes,scoring:{pts:1},
+    injuries:{MIL:{starter:{status:'Out',name:'Starter',date:'2026-11-26T14:00Z'}}},
+    now:Date.parse('2026-11-27T14:00Z')});
+  assert.equal(p.played,6);
+  assert.equal(p.absences[0].gain,8);
+  assert.equal(p.absences[0].withoutN,3);
+  assert(p.central>p.recentMin);
+});
+
+function card(name,stars,edition,points,position='basketball_guard',suffix='') {
+  return {slug:name+suffix,rarityTyped:'common',gameplayTierStars:stars,cardEditionName:edition,power:'1.000',
+    anyPositions:[position],basketballPlayer:{slug:name,displayName:name,nextGame:{date:'2026-12-06T01:00Z'},
+      nextDailyFixtureProjectedScore:points,nextClassicFixtureProjectedScore:points+5,rawPlayerGameScores:[points-5,points,points+5]}};
+}
+const rules={start:'2026-12-05T00:00Z',end:'2026-12-07T06:00Z',budget:17,slots:5,target:270,
+  mode:'best',bonus:'divination',rarity:['common'],favourites:['Wembanyama','Dončić']};
+
+test('17-star, 270-point recipe uses both 15% editions, assigns slots and never duplicates players',()=>{
+  const pool=[
+    card('Wembanyama',5,'divination_shiny_variant_1',72,'basketball_center','-a'),
+    card('Wembanyama',5,'divination_standard_base',72,'basketball_center','-b'),
+    card('Bridges',3,'divination_shiny_variant_1',49,'basketball_forward'),
+    card('Dončić',4,'divination_shiny_base',61),
+    card('Value guard',2.5,'divination_holo_base',44),
+    card('Value forward',2.5,'divination_standard_base',38,'basketball_forward'),
+    card('Ineligible',5,'divination_standard_base',100,'basketball_center'),
+  ].map(c=>({...c,projection:cardProjection(c,rules)}));
+  const positions=[['basketball_center'],['basketball_forward'],['basketball_forward'],['basketball_guard'],['basketball_guard']];
+  const results=optimize(pool,{...rules,positions,required:['Wembanyama','Bridges']});
+  assert.equal(results.length,4);
+  assert.equal(results[0].stars,17);
+  assert.equal(results[0].cards.find(c=>c.basketballPlayer.slug==='Wembanyama').slug,'Wembanyama-a');
+  assert.equal(results[0].cards.find(c=>c.basketballPlayer.slug==='Bridges').projection.bonuses.divination,.15);
+  assert(results[0].central>=270);
+  assert.equal(optimize(pool,{...rules,positions,required:['Wembanyama'],used:['Wembanyama-a']})[0].cards.find(c=>c.basketballPlayer.slug==='Wembanyama').slug,'Wembanyama-b');
+});
+
+test('Divination ignores classic power and round aggregation uses the chosen rule',()=>{
+  const c=card('Miles Bridges',3,'divination_shiny_variant_1',40);
+  assert.equal(cardBonus(c).divination,.15);
+  assert.equal(cardBonus(c,{milesbridges:.10}).divination,.10);
+  assert.equal(cardBonus({...c,rarityTyped:'limited',power:'1.125'}).classic,.125);
+  assert.equal(aggregate([20,38],'best'),38);
+  assert.equal(aggregate([20,38],'sum'),58);
+  assert.equal(aggregate([20,38],'average'),29);
+  const matches=[{date:'2026-12-05T01:00Z',home:{code:'CHA'},away:{code:'NYK'}},
+    {date:'2026-12-06T01:00Z',home:{code:'CHA'},away:{code:'BOS'}}];
+  const result=cardProjection(c,rules,matches,{team:'CHA'});
+  assert.equal(result.gameCount,2);
+  assert.equal(result.central,46);
+  assert.equal(result.classicSource,45);
+});
+
+test('Worker rejects arbitrary queries and sends only predefined read-only methods',async()=>{
+  const ok=await handle(new Request('https://worker.test/health'));
+  assert.equal(ok.status,200);
+  assert.equal((await handle(new Request('https://worker.test/gallery?slug=x%2Fz'))).status,400);
+  assert.equal((await handle(new Request('https://worker.test/gallery?slug=demo',{method:'POST'}))).status,405);
+  const request=new Request('https://worker.test/gallery?slug=demo&query=mutation');
+  const answer=await handle(request,null,(url,options)=>{
+    assert.equal(url,'https://api.sorare.com/graphql');
+    const body=JSON.parse(options.body);
+    assert.deepEqual(body.variables,{slug:'demo',cursor:null});
+    assert(!body.query.includes('mutation'));
+    return Response.json({data:{user:{slug:'demo'}}});
+  });
+  assert.equal(answer.status,200);
+  assert.equal(answer.headers.get('access-control-allow-origin'),'https://f-duck.github.io');
+});

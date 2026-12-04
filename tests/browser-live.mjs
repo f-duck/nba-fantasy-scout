@@ -46,7 +46,7 @@ try {
   assert.match(opportunityText,/Bas \/ central \/ haut fantasy/);
   assert.equal(await app.locator('[name=sort]').inputValue(),'highupside');
   assert.equal(await app.locator('[name=minPotential]').inputValue(),'45');
-  assert.match(opportunityText,/Record L5\/L10\/chargé/);
+  assert.match(opportunityText,/Record L5\/L10\/saison/);
   assert.match(opportunityText,/45\+\/50\+\/60\+\/70\+/);
   assert.match(await app.evaluate(()=>getComputedStyle(document.body).backgroundImage),/radial-gradient/);
   assert(await app.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'overflow horizontal de la page');

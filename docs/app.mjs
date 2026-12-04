@@ -17,7 +17,7 @@ const DAY=864e5;
 const DEFAULT_RULES={budget:'17',slots:'5',target:'270',aggregation:'best',bonus:'divination',rarity:'common',manualCompetition:'',manualWeek:''};
 let profile={}, league, players=[], nba={}, calendar={}, gallery, sorare={}, recent={}, searchRows=[], lineupResults=[];
 let overrides={}, watch=[], rulesUI={...DEFAULT_RULES}, readRules=null, refreshRunning=false, searchRunning=false, optimizing=false, expandedHistory={};
-let scouting={horizon:'tonight',position:'',sort:'context'};
+let scouting={horizon:'tonight',position:'',sort:'highupside',minPotential:'45'};
 const views=new Set(['accueil','sleeper','sorare','recherche','parametres']);
 const currentView=()=>views.has(location.hash.slice(1))?location.hash.slice(1):'accueil';
 const person=id=>players.find(p=>p.id===String(id));
@@ -87,7 +87,7 @@ async function refresh(scope=currentView()) {
       const ids=[...new Set([...selected,...next].flatMap(g=>[g.home.id,g.away.id]))];
       if(ids.length) {
         message('Analyse des rotations à partir des boxscores terminés…');
-        await update('Historique','recent',history(ids,{limit:12}).then(v=>{
+        await update('Historique','recent',history(ids,{limit:20}).then(v=>{
           if(!v.boxes.length || (v.errors>v.gamesRequested/3&&recent.boxes?.length)) throw new Error('Boxscores incomplets');
           return v;
         }),v=>recent=v);
@@ -137,8 +137,10 @@ function availableProspects(unstable=false) {
   for(const g of games) for(const t of [g.home,g.away]) (byTeam[t.code]??=[]).push(g);
   return players.filter(p=>p.active&&!owned.has(p.id)&&byTeam[p.team]?.length)
     .map(p=>({...projection(p,byTeam[p.team][0],boxes,allGames),scheduleCount:byTeam[p.team].length}))
-    .filter(p=>p.available && p.central!=null && (unstable||!scouting.position||p.positions.includes(scouting.position)))
-    .sort((a,b)=>(scouting.horizon==='season'&&!unstable ? (b.sampleMean??0)-(a.sampleMean??0) : b.central-a.central));
+    .filter(p=>p.available && p.central!=null && (unstable||!scouting.position||p.positions.includes(scouting.position))
+      &&(unstable||scouting.minPotential==='all'||p.highContext>=Number(scouting.minPotential??45)))
+    .sort((a,b)=>scouting.sort==='opportunities' ? ((b.signal??0)-(a.signal??0)||b.highContext-a.highContext)
+      : scouting.sort==='central' ? b.central-a.central : b.highContext-a.highContext);
 }
 function scoreCard() {
   if(!league) return cardTitle('Matchup Sleeper','<p>Renseignez votre ligue et votre manager dans les <a href="#parametres">paramètres</a>.</p>');
@@ -164,8 +166,9 @@ function opportunityRow(p) {
     p.backToBack?'Back-to-back selon calendrier':null,p.restHours!=null?`${number(p.restHours,0)} h de repos`:null,
     p.strengthGap!=null?`Marge récente adverse/propre ${number(p.strengthGap)} · proxy blowout, non probabiliste`:null].filter(Boolean);
   const kind=p.absences.length?'Confirmée · hausse démontrée + historique':p.opportunityType==='ANTICIPATED'?'Anticipée · hypothèse de rôle':'Matchup';
-  return `<div class="row">${actions(p.id)} <strong class="num">${number(p.central)} contextualisés · standard ${number(p.standard)} pts</strong></div>
-    <small>${esc(kind)} · minutes habituelles ${number(p.recentMin)} · projetées ${number(p.minutes)} · gain central ${number(p.expectedGain)} pts · potentiel historique observé ${number(p.potential)} pts · confiance ${esc(p.confidence)}.</small>
+  return `<div class="row">${actions(p.id)} <strong class="num">haut ${number(p.highContext)} · central ${number(p.central)} pts</strong></div>
+    <small>${esc(kind)} · plage ${number(p.lowContext)} / ${number(p.central)} / ${number(p.highContext)} · minutes habituelles ${number(p.recentMin)} → projetées ${number(p.minutes)} (${number(p.expectedMinutesGain)} gain) · responsabilités offensives estimées ${p.expectedOffenseGain==null?'—':number(p.expectedOffenseGain*100,1)+' pts de part'} · confiance ${esc(p.confidence)}.</small>
+    <small>Records L5/L10/échantillon saison ${number(p.recordL5)} / ${number(p.recordL10)} / ${number(p.seasonRecord)} · hauts observés 45+/50+/60+/70+: ${p.frequencies[45]}/${p.frequencies[50]}/${p.frequencies[60]}/${p.frequencies[70]} sur ${p.seasonSample} matchs chargés; scoring complet ${p.exactScoreSample}/${p.seasonSample} · potentiel ≠ probabilité.</small>
     <small>${p.rotation.promotionIfOut?`Promotion possible au cinq si ${esc(p.rotation.promotionIfOut)} est forfait (hypothèse du modèle). `:''}Cinq ${p.lineup.status==='PROJECTED_FROM_RECENT_BOX'?'probable selon titularisations récentes':'non confirmé'} · ${p.lineup.startedLast5}/${p.lineup.gamesSampled} derniers matchs · ${esc(why.join(' · ')||'Aucune cause confirmée')} · boxscores ESPN récupérés ${esc(date(recent.retrievedAt))}; rapport officiel NBA actualisé ${esc(date(nba.officialPublishedAt))}.</small>`;
 }
 function lowCards(max=3) {
@@ -246,12 +249,12 @@ function sleeperPage() {
   const matchupOpps=opportunities.filter(p=>p.matchupSignals?.length);
   const ordered=scouting.sort==='opportunities'?[...opportunities,...candidates.filter(p=>!opportunities.some(q=>q.id===p.id))]:candidates;
   const table=ordered.slice(0,25).map(p=>`<tr><td>${actions(p.id)}<br><small>${esc(p.positions.join('/'))} · ${esc(p.team)}</small></td>
-    <td class="num"><strong>${number(p.central)}</strong><br><small>std ${number(p.standard)} · Δ ${number(p.expectedGain)}</small></td>
-    <td class="num">${number(p.recentMin)} → ${number(p.minutes)} min</td>
+    <td class="num"><strong>${number(p.lowContext)} / ${number(p.central)} / ${number(p.highContext)}</strong><br><small>bas / central / haut · standard ${number(p.standard)}</small></td>
+    <td class="num">${number(p.recentMin)} → ${number(p.minutes)} min<br><small>gain ${number(p.expectedMinutesGain)} min</small></td>
     <td>${esc(formatTeam(p.game))}<br><small>${esc(date(p.game.date))}${p.scheduleCount>1?` · ${p.scheduleCount} matchs`:''}</small></td>
     <td>${p.lineup.status==='PROJECTED_FROM_RECENT_BOX'?'Cinq probable':'Rotation'} · ${esc(p.role)}<br><small>${esc(injuryText(p))}</small></td>
-    <td class="num">${number(p.l5)} / ${number(p.l10)}<br><small>moy. échant. ${number(p.sampleMean)}</small></td>
-    <td>${p.upside[40]}/${p.upside[50]}/${p.upside[60]}<br><small>sur ${p.played}</small></td></tr>`);
+    <td class="num">${number(p.recordL5)} / ${number(p.recordL10)} / ${number(p.seasonRecord)}<br><small>record L5/L10/chargé</small></td>
+    <td>${p.frequencies[45]}/${p.frequencies[50]}/${p.frequencies[60]}/${p.frequencies[70]}<br><small>45+/50+/60+/70+ · ${p.seasonSample} m. · ${Math.round(p.frequencyCoverage*100)} % scoring couvert</small></td></tr>`);
   const my=league?.rosters.find(r=>r.id===league.myId);
   const owned=(my?.players??[]).map(person).filter(p=>p?.team).map(p=>projection(p,future(gamesNow()).find(g=>teamHas(g,p.team))));
   const best=candidates[0];
@@ -267,10 +270,11 @@ function sleeperPage() {
     <article class="panel"><div class="row"><h2>Scouting</h2>${stamp(recent.retrievedAt)}</div>
     <form id="filters" class="controls"><label>Période<select name="horizon">${Object.entries(horizons).map(([v,l])=>`<option value="${v}" ${v===scouting.horizon?'selected':''}>${l}</option>`).join('')}</select></label>
     <label>Poste<select name="position"><option value="">Tous</option>${['PG','SG','SF','PF','C'].map(p=>`<option ${p===scouting.position?'selected':''}>${p}</option>`).join('')}</select></label>
-    <label>Classement<select name="sort"><option value="context">Projection</option><option value="opportunities" ${scouting.sort==='opportunities'?'selected':''}>Opportunités</option></select></label>
+    <label>Classement<select name="sort"><option value="highupside" ${scouting.sort==='highupside'?'selected':''}>High Upside</option><option value="central" ${scouting.sort==='central'?'selected':''}>Projection centrale</option><option value="opportunities" ${scouting.sort==='opportunities'?'selected':''}>Opportunités</option></select></label>
+    <label>Potentiel minimal<select name="minPotential">${[['45','45+'],['50','50+'],['60','60+'],['70','70+'],['all','Tous']].map(([v,l])=>`<option value="${v}" ${String(scouting.minPotential)===v?'selected':''}>${l}</option>`).join('')}</select></label>
     <button type="button" id="load-horizon">Charger l’historique de la période</button></form>
-    <p class="muted">${candidates.length} estimations · Le cinq probable est inféré des cinq dernières feuilles de match ESPN, pas confirmé par une source pré-match. Les répartitions sans split et les facteurs pace/défense sont expérimentaux, non backtestés chronologiquement; confiance réduite, aucune probabilité calibrée.</p>
-    ${table.length?`<div class="table-wrap"><table><thead><tr><th>Joueur</th><th>Fantasy contextualisé / standard</th><th>Minutes habituelles → proj.</th><th>Match</th><th>Cinq &amp; rotation</th><th>L5 / L10</th><th>40+ / 50+ / 60+ observés</th></tr></thead><tbody>${table.join('')}</tbody></table></div>`:'<p>Actualisez les sources ou chargez l’historique de cette période.</p>'}
+    <p class="muted">${candidates.length} joueurs filtrés par plafond projeté · classement High Upside. Les records et fréquences portent sur ${scouting.horizon==='season'?'l’historique saison chargé (jusqu’à 100 matchs par équipe)':'la fenêtre chargée (jusqu’à 20 matchs par équipe)'}; choisissez « Reste de la saison » puis chargez l’historique pour obtenir le record saisonnier. Scores exacts lorsque le play-by-play ESPN est présent; les champs manquants sont signalés. Le potentiel haut est un scénario empirique, ni le record ni une probabilité.</p>
+    ${table.length?`<div class="table-wrap"><table><thead><tr><th>Joueur</th><th>Bas / central / haut fantasy</th><th>Minutes habituelles → proj.</th><th>Match</th><th>Cinq &amp; rotation</th><th>Record L5/L10/saison</th><th>Fréquence 45+/50+/60+/70+</th></tr></thead><tbody>${table.join('')}</tbody></table></div>`:'<p>Aucun joueur ne dépasse le potentiel minimal. Modifiez le filtre ou actualisez les sources.</p>'}
     </article>
     ${cardTitle('Opportunités confirmées',list(confirmedOpps.slice(0,6).map(opportunityRow),'Pas de split d’absence confirmé avec échantillon suffisant.'))}
     ${cardTitle('Opportunités anticipées',list(anticipatedOpps.slice(0,8).map(opportunityRow),'Aucun scénario de rotation signalé; une absence nouvelle peut rester non quantifiable.'))}
@@ -569,7 +573,7 @@ view.addEventListener('click',async event=>{
       if(!calendar.games?.length) calendar=await datesAround();
       if(!nba.retrievedAt) nba=await nbaContext();
       const ids=scouting.horizon==='season'?Object.values(nba.standings??{}).map(t=>t.id):horizonGames(scouting.horizon).flatMap(g=>[g.home.id,g.away.id]);
-      expandedHistory[scouting.horizon]=await history(ids,{limit:scouting.horizon==='season'?8:12});
+      expandedHistory[scouting.horizon]=await history(ids,{limit:scouting.horizon==='season'?100:20});
       const result=expandedHistory[scouting.horizon];
       message(`${result.boxes.length} boxscores chargés · ${result.errors} indisponibles.`,!!result.errors);
     } finally {refreshRunning=false;refreshLabel();render();}

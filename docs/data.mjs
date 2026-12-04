@@ -200,12 +200,14 @@ export async function settledPool(items,limit,visit) {
 async function oneBox(game) {
   const key='box-'+game.id;
   const previous=await saved(key);
-  if (previous) return previous;
-  const data=await json(`${SOURCE.espn}/summary?event=${game.id}`);
+  if (previous?.foulStatsAvailable===true) return previous;
+  if (previous?.fetchedAt&&Date.now()-Date.parse(previous.fetchedAt)<12*3600e3) return previous;
+  const data=await json(SOURCE.espn+'/summary?event='+game.id);
   const box=parseBox(game,data);
   if (box.teams.length!==2 || box.teams.some(s=>!s.rows.some(r=>r.played))) throw new Error('Boxscore incomplet');
-  await save(key,box);
-  return box;
+  const value={...box,fetchedAt:new Date().toISOString()};
+  await save(key,value);
+  return value;
 }
 
 export async function history(teamIds, {limit=10, now=Date.now()}={}) {

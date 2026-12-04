@@ -24,14 +24,23 @@ test('dynamic scoring preserves bonus stacking and identifies missing active fie
   const game={id:'1',date:'2026-12-02T00:30Z',home:{code:'MIL'},away:{code:'WAS'},completed:true};
   const labels=['MIN','PTS','FG','3PT','FTA','REB','AST','STL','BLK','TO'];
   const athlete={athlete:{displayName:"Kel’el Ware",id:'abc'},starter:true,stats:['35:30','50','16-22','5-8','0','20','15','2','1','2']};
-  const payload={boxscore:{players:[{team:{abbreviation:'MIL'},statistics:[{labels,athletes:[athlete]}]}]}};
+  const payload={boxscore:{players:[{team:{abbreviation:'MIL'},statistics:[{labels,athletes:[athlete]}]}]},
+    plays:[{type:{text:'Technical Foul'},participants:[{athlete:{id:'abc'}}]},
+      {type:{text:'Flagrant Foul Type 1'},participants:[{athlete:{id:'abc'}}]},
+      {type:{text:'Free Throw - Technical'},participants:[{athlete:{id:'abc'}}]}]};
   const row=parseBox(game,payload).teams[0].rows[0];
   assert.equal(row.minutes,35.5);
+  assert.equal(row.stats.tf,1);
+  assert.equal(row.stats.ff,1);
+  assert.equal(parseBox(game,payload).foulStatsAvailable,true);
   assert.equal(row.key,'kelelware');
   assert.equal(row.stats.bonus_pt_40p,1);
   assert.equal(row.stats.bonus_pt_50p,1);
   assert.equal(row.stats.td,1);
-  assert.deepEqual(fantasy(row.stats,{pts:1,tpm:1,dd:1,td:1,bonus_pt_40p:2,bonus_pt_50p:2,tf:-1}),{score:61,missing:['tf']});
+  assert.deepEqual(fantasy(row.stats,{pts:1,tpm:1,dd:1,td:1,bonus_pt_40p:2,bonus_pt_50p:2,tf:-1,ff:-2}),
+    {score:58,missing:[]});
+  const noPbp=parseBox(game,{boxscore:payload.boxscore}).teams[0].rows[0];
+  assert.deepEqual(fantasy(noPbp.stats,{ff:-2,tf:-1}),{score:0,missing:['ff','tf']});
 });
 
 test('absence split requires recorded inactive rows and excludes future games',()=>{
@@ -54,7 +63,10 @@ test('absence split requires recorded inactive rows and excludes future games',(
   assert.equal(p.opportunityType,'HISTORICAL_AND_ANTICIPATED');
   assert.equal(p.expectedGain,p.central-p.standard);
   assert(p.factors.some(x=>x.key==='pace'&&x.sampleN>=0));
-  assert.equal(p.potential,26);
+  assert.equal(p.seasonRecord,26);
+  assert(p.highContext>=p.central);
+  assert.equal(p.frequencies[45],0);
+  assert.equal(p.frequencies[70],0);
 });
 
 test('uncertain starter absence stays a model scenario and is not counted as demonstrated gain',()=>{

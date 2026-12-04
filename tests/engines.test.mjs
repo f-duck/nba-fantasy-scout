@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dayInParis, nightKey, fantasy, parseBox, evaluatePlayer, optimize, cardBonus,
   aggregate, cardProjection } from '../docs/engines.mjs';
-import { handle } from '../edge/worker.mjs';
+import { handle, reportDate } from '../edge/worker.mjs';
+import { parseOfficialReport } from '../docs/official-injuries.mjs';
 
 test('France overnight date remains attached to previous scouting evening',()=>{
   assert.equal(dayInParis('2026-12-05T00:30:00Z'),'2026-12-05');
@@ -101,4 +102,31 @@ test('Worker rejects arbitrary queries and sends only predefined read-only metho
   });
   assert.equal(answer.status,200);
   assert.equal(answer.headers.get('access-control-allow-origin'),'https://f-duck.github.io');
+});
+
+test('NBA report clock is Eastern time, including midnight and afternoon order',()=>{
+  assert.equal(reportDate('Injury-Report_2026-12-04_12_45AM.pdf'),'2026-12-04T05:45:00.000Z');
+  assert.equal(reportDate('Injury-Report_2026-12-04_04_15AM.pdf'),'2026-12-04T09:15:00.000Z');
+  assert.equal(reportDate('Injury-Report_2026-11-02_06_00PM.pdf'),'2026-11-02T23:00:00.000Z');
+  assert.equal(reportDate('https://not-nba.test/a.pdf'),null);
+});
+
+test('NBA injury rows stay tied to team, matchup and date across pages',()=>{
+  const cells=lines=>lines.flatMap(([y,...items])=>items.map(([x,str])=>({str,transform:[10,0,0,10,x,y]})));
+  const parsed=parseOfficialReport([{width:842,items:cells([
+    [450,[24,'12/04/2026'],[201,'PHI@ATL'],[265,'Philadelphia 76ers'],[426,'Brown, Jaylen'],[587,'Out']],
+    [457,[667,'Injury/Illness - Left Hamstring Injury']],
+    [443,[667,'Management']],
+    [396,[265,'Atlanta Hawks'],[426,'Castro, Rafael'],[587,'Questionable'],[667,'G League - Two-Way']],
+  ])},{width:842,items:cells([
+    [505,[426,'Gueye, Mouhamed'],[587,'Out'],[667,'Injury/Illness - Foot Fracture']],
+    [446,[24,'12/05/2026'],[201,'BOS@DET'],[265,'Boston Celtics'],[667,'NOT YET SUBMITTED']],
+  ])}],{url:'https://example.test/fixture.pdf',publishedAt:'2026-12-04T09:15:00Z'});
+  assert.deepEqual(parsed.entries.map(row=>[row.name,row.status,row.team,row.gameDay,row.matchup]),[
+    ['Jaylen Brown','Out','PHI','2026-12-04','PHI@ATL'],
+    ['Rafael Castro','Questionable','ATL','2026-12-04','PHI@ATL'],
+    ['Mouhamed Gueye','Out','ATL','2026-12-04','PHI@ATL'],
+  ]);
+  assert.match(parsed.entries[0].reason,/Management/);
+  assert.deepEqual(parsed.pending,[{team:'BOS',gameDay:'2026-12-05',matchup:'BOS@DET'}]);
 });

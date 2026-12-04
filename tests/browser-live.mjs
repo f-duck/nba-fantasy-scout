@@ -32,6 +32,10 @@ try {
   await app.getByRole('button',{name:'Actualiser',exact:true}).click();
   await app.getByRole('button',{name:'Actualiser',exact:true}).waitFor({timeout:180000});
   const refreshStatus=await app.locator('#status').textContent();
+  await app.getByRole('link',{name:'Paramètres',exact:true}).click();
+  await app.getByRole('heading',{name:'Paramètres',exact:true}).waitFor();
+  const sourceProof=await app.getByRole('heading',{name:'Sources et fraîcheur'}).locator('..').textContent();
+  if(process.env.NBA_SCOUT_REQUIRE_OFFICIAL_PDF==='1') assert.match(sourceProof,/[1-9]\d* statuts officiels/);
   await app.getByRole('link',{name:'Sleeper',exact:true}).click();
   await app.getByRole('heading',{name:'Mon effectif',exact:true}).waitFor();
   assert.match(await app.locator('summary').allTextContents().then(x=>x.join(' ')),/28 règles/);
@@ -74,6 +78,7 @@ try {
     for (const lineup of lineups) {
       assert.match(lineup,/Wembanyama/);
       assert.match(lineup,/Miles Bridges/);
+      assert.match(lineup,/Divination 15 %/);
     }
   }
 
@@ -85,7 +90,12 @@ try {
   await app.getByRole('heading',{name:'Sorare NBA',exact:true}).waitFor();
   assert.match(await app.locator('article').first().textContent(),/\d{3,4} cartes/);
   assert.deepEqual(critical,[]);
+  const desktop=await browser.newPage({viewport:{width:1440,height:900}});
+  await desktop.goto(base,{waitUntil:'networkidle'});
+  await desktop.getByRole('heading',{name:'Tableau de bord',exact:true}).waitFor();
+  assert(await desktop.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'overflow horizontal desktop');
   console.log(JSON.stringify({refreshStatus,sleeper,scoutRows,analysed,inventory:inventory.trim(),offline:true,
+    officialPDF:sourceProof.match(/\d+ statuts officiels/)?.[0]??null,desktop:true,
     viewport:await app.evaluate(()=>innerWidth),noPageErrors:true}));
 } finally {
   await browser.close();

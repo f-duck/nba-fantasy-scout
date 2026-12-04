@@ -1,4 +1,5 @@
 import { dayInNBA, keyName, parseBox, parseGame, teamCode } from './engines.mjs';
+import { officialReport } from './official-injuries.mjs';
 
 export const SOURCE = {
   sleeper:'https://api.sleeper.app/v1',
@@ -112,6 +113,7 @@ export async function datesAround(now=Date.now(),days=8) {
 
 export async function nbaContext() {
   const [injury,ranking,official]=await Promise.allSettled([json(SOURCE.injuries),json(SOURCE.standings),edge('injury-source')]);
+  const report=await officialReport(official.value?.data,SOURCE.edge).catch(()=>null);
   const injuries={}, byId={}, standings={};
   const root=ranking.value?.children??[];
   for (const conference of root) for (const entry of conference.standings?.entries??[]) {
@@ -138,7 +140,15 @@ export async function nbaContext() {
         team:code,source:SOURCE.injuries};
     }
   }
+  const officialByGame={};
+  for(const item of report?.entries??[]) {
+    const bucket=(officialByGame[item.gameDay]??={});
+    const team=(bucket[item.team]??={});
+    team[keyName(item.name)]=item;
+  }
   return {injuries,standings,official:official.value?.data?.url??SOURCE.officialInjuries,
+    officialByGame,officialPublishedAt:report?.publishedAt??null,officialCount:report?.entries.length??0,
+    officialPending:report?.pending??[],
     injuryAt:injury.value?.timestamp??null, incomplete:[injury,ranking].some(x=>x.status==='rejected'),
     retrievedAt:new Date().toISOString()};
 }
@@ -221,4 +231,11 @@ export async function competitions() {
 export async function boardRules(slug) {
   const data=await edge('rules',{slug});
   return data.data.so5?.so5Leaderboard;
+}
+export async function sorarePlayer(name) {
+  const data=await edge('player',{name});
+  const matches=(data.data.searchPlayers?.commonPlayerHits??[]).map(hit=>hit.anyPlayer)
+    .filter(player=>player?.slug&&keyName(player.displayName)===keyName(name));
+  const unique=[...new Map(matches.map(p=>[p.slug,p])).values()];
+  return unique.length===1 ? unique[0] : null;
 }

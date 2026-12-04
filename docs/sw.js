@@ -1,5 +1,5 @@
-const CACHE = 'nba-scout-shell-v1';
-const FILES = ['./','./index.html','./site.css','./app.mjs','./data.mjs','./engines.mjs',
+const CACHE = 'nba-scout-shell-v2';
+const FILES = ['./','./index.html','./site.css','./app.mjs','./data.mjs','./engines.mjs','./official-injuries.mjs',
   './manifest.webmanifest','./icon-192.png','./icon-512.png'];
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(FILES))));
 self.addEventListener('activate', event => event.waitUntil(

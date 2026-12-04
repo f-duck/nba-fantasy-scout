@@ -1,7 +1,7 @@
-import { dayInParis, nightKey, keyName, evaluatePlayer, chooseOpportunities, cardBonus, cardProjection,
+import { dayInParis, dayInNBA, nightKey, keyName, evaluatePlayer, chooseOpportunities, cardBonus, cardProjection,
   optimize } from './engines.mjs';
 import { SOURCE, saved, save, clearCache, inputs, catalog, datesAround, nbaContext, history, mergeGames, sorareGallery,
-  competitions, boardRules } from './data.mjs';
+  competitions, boardRules, sorarePlayer } from './data.mjs';
 
 const view=document.querySelector('#view'), status=document.querySelector('#status'), refreshButton=document.querySelector('#refresh');
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -31,7 +31,7 @@ const actions=id=>`<button class="text-button" type="button" data-player="${esc(
 const split=value=>String(value??'').split(/[\n,]+/).map(x=>x.trim()).filter(Boolean);
 const stamp=value=>value?`<span class="pill">Récupéré ${esc(date(value))}${Date.now()-Date.parse(value)>12*3600e3?' · à actualiser':''}</span>`:'<span class="pill">Source indisponible</span>';
 const formatTeam=game=>`${game.away.code} @ ${game.home.code}`;
-const injuryText=p=>p.injury?.status ? `${p.injury.status}${p.injuryFresh?' · publié '+date(p.injury.date):' · signal à revérifier'}` :
+const injuryText=p=>p.injury?.status ? `${p.injury.status} · ${p.injury.official?'NBA':'ESPN'}${p.injuryFresh?' · publié '+date(p.injury.date):' · signal à revérifier'}` :
   p.catalogStatus ? `${p.catalogStatus} · catalogue Sleeper` : 'Statut non confirmé';
 
 function message(text,error=false) {
@@ -108,7 +108,14 @@ function horizonGames(horizon) {
 }
 
 function projection(player, game, boxes=boxesNow(), games=gamesNow()) {
-  const result=evaluatePlayer({player,game,boxes,games,scoring:league?.scoring??{},injuries:nba.injuries,ranks:nba.standings});
+  const official=(game?nba.officialByGame?.[dayInNBA(game.date)]:null)??{};
+  const injuries={...nba.injuries};
+  const team=player.team;
+  if(official[team]) {
+    const valid=Object.entries(official[team]).filter(([,row])=>row.matchup===`${game.away.code}@${game.home.code}`);
+    injuries[team]={...injuries[team],...Object.fromEntries(valid)};
+  }
+  const result=evaluatePlayer({player,game,boxes,games,scoring:league?.scoring??{},injuries,ranks:nba.standings});
   result.catalogStatus=player.injury;
   return result;
 }
@@ -166,8 +173,12 @@ function dashboard() {
   const games=horizonGames('tonight');
   const prospects=availableProspects(true);
   const opportunities=chooseOpportunities(prospects);
-  const injuries=Object.values(nba.injuries??{}).flatMap(Object.values).filter(p=>
-    games.some(g=>teamHas(g,p.team))&&Date.now()-Date.parse(p.date)<=3*DAY).slice(0,8);
+  const reported=games.flatMap(g=>Object.values(nba.officialByGame?.[dayInNBA(g.date)]??{}).flatMap(Object.values)
+    .filter(p=>p.matchup===`${g.away.code}@${g.home.code}`));
+  const fromESPN=Object.values(nba.injuries??{}).flatMap(Object.values).filter(p=>
+    games.some(g=>teamHas(g,p.team))&&Date.now()-Date.parse(p.date)<=3*DAY);
+  const injuries=[...new Map([...fromESPN,...reported].map(p=>[p.team+':'+keyName(p.name),p])).values()]
+    .sort((a,b)=>Number(b.official??false)-Number(a.official??false)).slice(0,8);
   const board=sorare.boards?.find(b=>b.slug.startsWith('nba-')&&Date.parse(b.cutOffDate)>Date.now());
   return `<article class="panel hero"><p class="eyebrow">${esc(date(new Date().toISOString()).split(' à ')[0])}</p>
     <h1>Tableau de bord</h1><p>Préparez vos choix Sleeper et Sorare avec les matchs, les rotations et les absences.</p></article>
@@ -176,7 +187,7 @@ function dashboard() {
     ${cardTitle('Candidats Sleeper à vérifier',list(prospects.slice(0,4).map(p=>`<div class="row">${actions(p.id)}<strong>${number(p.central)} pts</strong></div>`),'Aucun candidat projeté.')+'<p class="muted">Joueurs hors rosters. Vérifiez FA ou waiver dans Sleeper.</p>')}
     ${cardTitle('Prochaine Game Week Sorare',board?`<p>GW ${esc(board.gameWeek)} · clôture ${esc(date(board.cutOffDate))}</p><a href="#sorare">Ouvrir Sorare</a>`:'<p>Dates indisponibles.</p>')}
     ${cardTitle('Cartes de 1 à 3 étoiles',lowList())}
-    ${cardTitle('Blessures signalées',list(injuries.map(p=>`<strong>${esc(p.name)}</strong> · ${esc(p.status)} <small>${esc(p.team)} · ${esc(date(p.date))}</small>`))+`<a href="${esc(nba.official??SOURCE.officialInjuries)}" rel="noopener noreferrer" target="_blank">Rapport officiel NBA</a>`)}
+    ${cardTitle('Blessures signalées',list(injuries.map(p=>`<strong>${esc(p.name)}</strong> · ${esc(p.status)} <small>${esc(p.team)} · ${p.official?'NBA':'ESPN'} · ${esc(date(p.date))}</small>`))+`<a href="${esc(nba.official??SOURCE.officialInjuries)}" rel="noopener noreferrer" target="_blank">Rapport officiel NBA</a>`)}
     ${cardTitle('À surveiller',list(watch.filter(person).map(actions),'Ajoutez un joueur depuis sa fiche.'))}</div>`;
 }
 
@@ -295,6 +306,7 @@ function searchPage() {
   const cards=gallery?.cards??[];
   const summaries=searchRows.map(p=>{
     const variants=cards.filter(c=>keyName(c.basketballPlayer.displayName)===keyName(p.name));
+    const source=variants[0]?.basketballPlayer??p.sorarePublic;
     const withBonuses=variants.map(c=>({c,b:cardBonus(c,overrides)})).sort((a,b)=>(b.b.divination??b.b.classic??-1)-(a.b.divination??a.b.classic??-1));
     const matched=(p.versus?.n??0)>=3, high=p.history.length?Math.max(...p.history.map(r=>r.score)):null;
     const positionContext=p.versus?.profileN>=5 ? `Positions ${p.versus.profile} : ${number(p.versus.allowedPerMinute,2)} pt fantasy/min sur ${p.versus.profileN} lignes.` : '';
@@ -306,16 +318,16 @@ function searchPage() {
     <p>${esc(p.team??'Équipe inconnue')} · ${esc(p.positions.join('/'))} · ${esc(p.role)}</p>
     <p>${p.game?esc(formatTeam(p.game)+' · '+date(p.game.date)):'Prochain match indisponible'} · ${esc(injuryText(p))}</p>
     ${metrics([['Sleeper',number(p.central)],['L5 / L10',number(p.l5)+' / '+number(p.l10)],['Moyenne échant.',number(p.sampleMean)+' · '+p.played+' m.'],['Minutes récentes / proj.',number(p.recentMin)+' / '+number(p.minutes)],
-    ['Minutes vs précédent',number(p.delta)],['Sorare · Game Week',number(variants[0]?.basketballPlayer.nextClassicFixtureProjectedScore)],
-    ['Sorare · Daily',number(variants[0]?.basketballPlayer.nextDailyFixtureProjectedScore)],
-    ['Étoiles',number(variants[0]?.gameplayTierStars)],['40+ / 50+ / 60+',`${p.upside[40]} / ${p.upside[50]} / ${p.upside[60]}`],
+    ['Minutes vs précédent',number(p.delta)],['Sorare · Game Week',number(source?.nextClassicFixtureProjectedScore)],
+    ['Sorare · Daily',number(source?.nextDailyFixtureProjectedScore)],
+    ['Étoiles',number(variants[0]?.gameplayTierStars??source?.gameplayTierStars)],['40+ / 50+ / 60+',`${p.upside[40]} / ${p.upside[50]} / ${p.upside[60]}`],
     ['Record L10',number(high)],['Pace estimé',number(p.pace)],['Repos',p.restHours==null?'—':`${number(p.restHours,0)} h${p.backToBack?' · back-to-back':''}`],
     ['Rang adverse Pts pour / contre',p.rank?.offRank?`${p.rank.offRank}/${p.rank.defRank} sur ${p.rank.ranked}`:'—'],
     ['Rating adverse off. / déf.',matched?`${number(p.versus.off)} / ${number(p.versus.def)} · ${p.versus.n} m.`:'—'],
     ['Écart de marges (proxy blowout)',number(p.strengthGap)]])}
     <p class="muted">${esc(p.quality)}${p.missing.length?' · Champs non couverts '+esc(p.missing.join(', ')):''}. ${p.home?'Domicile. ':p.game?'Extérieur. ':''}${esc(positionContext)}</p>
     ${list(p.changes.map(esc),'Aucun changement de rôle étayé.')}
-    ${p.scenarios.length?`<details><summary>Scénarios d’absence</summary>${list(p.scenarios.map(a=>`<strong>${esc(a.name)} · ${esc(a.status)}</strong> · avec ${number(a.withMinutes)} min (n=${a.withN}) / sans ${number(a.withoutMinutes)} min (n=${a.withoutN}) · ${esc(a.evidence)}`))}</details>`:''}
+    ${p.scenarios.length?`<details><summary>Scénarios d’absence</summary>${list(p.scenarios.map(a=>`<strong>${esc(a.name)} · ${esc(a.status)}</strong> · avec ${number(a.withMinutes)} min (n=${a.withN}) / sans ${number(a.withoutMinutes)} min (n=${a.withoutN}) · ${esc(a.evidence)}${a.reason?' · '+esc(a.reason):''}`))}</details>`:''}
     ${withBonuses.length?`<details><summary>Mes cartes et bonus</summary>${list(withBonuses.map(({c,b})=>`${esc(c.cardEditionName??c.rarityTyped)} · Divination ${b.divination==null?'—':number(b.divination*100,0)+' %'} · classique ${b.classic==null?'—':number(b.classic*100,1)+' %'}`))}</details>`:''}
     <details><summary>Dix dernières performances observées</summary>${list(p.history.map(row=>`<a href="https://www.espn.com/nba/game/_/gameId/${esc(row.id)}" rel="noopener noreferrer" target="_blank">${esc(date(row.date))}</a>
       · ${number(row.minutes)} min · ${number(row.score)} pts · ${row.starter?'titulaire':'banc'}`))}</details>
@@ -341,7 +353,7 @@ function settings() {
     <button class="primary" type="submit">Enregistrer</button></form>
     ${cardTitle('Installation', '<p>Sur iPhone ou iPad, ouvrez cette adresse dans Safari, puis touchez Partager → Ajouter à l’écran d’accueil. Sur Mac, dans Safari, choisissez Fichier → Ajouter au Dock.</p>')}
     ${cardTitle('Sources et fraîcheur',`<p>Sleeper ${stamp(league?.retrievedAt)} · Sorare ${stamp(gallery?.retrievedAt)} · calendrier ${stamp(calendar.retrievedAt)} · boxscores ${stamp(recent.retrievedAt)}</p>
-      <p><a href="${SOURCE.officialInjuries}" target="_blank" rel="noopener noreferrer">NBA Official Injury Report</a> · statuts structurés, calendrier et boxscores via ESPN · règles Sorare et données de ligue publiques.</p>
+      <p><a href="${esc(nba.official??SOURCE.officialInjuries)}" target="_blank" rel="noopener noreferrer">NBA Official Injury Report</a> · ${nba.officialCount?`${nba.officialCount} statuts officiels · ${esc(date(nba.officialPublishedAt))}`:'Lecture officielle indisponible · statuts ESPN si disponibles'} · calendrier et boxscores via ESPN.</p>
       <p>Les seuils observés ne sont pas des probabilités. Les échantillons, le type d’estimation et les sources sont affichés dans les fiches.</p>
       <button id="clear" type="button">Effacer les résultats sur cet appareil</button>`)}
   </div>`;
@@ -433,9 +445,14 @@ async function searchNames(names) {
     }
     if(!chosen.length) return;
     const ids=chosen.map(p=>nba.standings?.[p.team]?.id??gamesNow().flatMap(g=>[g.home,g.away]).find(t=>t.code===p.team)?.id);
-    expandedHistory.search=await history(ids,{limit:100});
+    const galleryNames=new Set((gallery?.cards??[]).map(c=>keyName(c.basketballPlayer.displayName)));
+    const [loaded,sorareRows]=await Promise.all([
+      history(ids,{limit:100}),
+      Promise.all(chosen.map(p=>galleryNames.has(keyName(p.full_name))?null:sorarePlayer(p.full_name).catch(()=>null))),
+    ]);
+    expandedHistory.search=loaded;
     const games=gamesNow(), boxes=boxesNow();
-    searchRows=chosen.map(p=>projection(p,future(games).find(g=>teamHas(g,p.team)),boxes,games));
+    searchRows=chosen.map((p,i)=>({...projection(p,future(games).find(g=>teamHas(g,p.team)),boxes,games),sorarePublic:sorareRows[i]}));
     if(!league) message('Historique chargé. Configurez Sleeper pour calculer les points fantasy de la ligue.');
     else message(`Analyse terminée · ${expandedHistory.search.boxes.length} boxscores · ${expandedHistory.search.errors} indisponibles.`,!!expandedHistory.search.errors);
   } catch(error) {message(error.message,true);}

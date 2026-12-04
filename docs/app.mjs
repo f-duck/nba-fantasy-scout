@@ -1,5 +1,5 @@
 import { dayInParis, dayInNBA, nightKey, keyName, evaluatePlayer, chooseOpportunities, cardBonus, cardProjection,
-  optimize } from './engines.mjs';
+  optimize, resolveCardOverrides } from './engines.mjs';
 import { SOURCE, saved, save, clearCache, inputs, catalog, datesAround, nbaContext, history, mergeGames, sorareGallery,
   competitions, boardRules, sorarePlayer } from './data.mjs';
 
@@ -31,6 +31,7 @@ const actions=id=>`<button class="text-button" type="button" data-player="${esc(
 const split=value=>String(value??'').split(/[\n,]+/).map(x=>x.trim()).filter(Boolean);
 const stamp=value=>value?`<span class="pill">Récupéré ${esc(date(value))}${Date.now()-Date.parse(value)>12*3600e3?' · à actualiser':''}</span>`:'<span class="pill">Source indisponible</span>';
 const formatTeam=game=>`${game.away.code} @ ${game.home.code}`;
+const currentCardOverrides=()=>resolveCardOverrides(gallery?.cards??[],overrides);
 const injuryText=p=>p.injury?.status ? `${p.injury.status} · ${p.injury.official?'NBA':'ESPN'}${p.injuryFresh?' · publié '+date(p.injury.date):' · signal à revérifier'}` :
   p.catalogStatus ? `${p.catalogStatus} · catalogue Sleeper` : 'Statut non confirmé';
 
@@ -151,11 +152,12 @@ function opportunityRow(p) {
 function lowCards(max=3) {
   if(!gallery) return [];
   const best=new Map();
+  const corrected=currentCardOverrides();
   for(const card of gallery.cards) {
     if(!Number.isFinite(card.gameplayTierStars)||card.gameplayTierStars<1||card.gameplayTierStars>max) continue;
     const p=card.basketballPlayer, base=p.nextDailyFixtureProjectedScore??p.nextClassicFixtureProjectedScore;
     if(!Number.isFinite(base)||Date.parse(p.nextGame?.date)<=Date.now()||!p.nextGame?.date) continue;
-    const bonus=cardBonus(card,overrides);
+    const bonus=cardBonus(card,corrected);
     const adjusted=base*(1+(bonus.divination??bonus.classic??0));
     const prior=best.get(p.slug);
     if(!prior||prior.adjusted<adjusted) best.set(p.slug,{card,p,base,adjusted,bonus});
@@ -304,11 +306,13 @@ function sorarePage() {
 
 function searchPage() {
   const cards=gallery?.cards??[];
+  const corrected=currentCardOverrides();
   const summaries=searchRows.map(p=>{
     const variants=cards.filter(c=>keyName(c.basketballPlayer.displayName)===keyName(p.name));
     const source=variants[0]?.basketballPlayer??p.sorarePublic;
-    const withBonuses=variants.map(c=>({c,b:cardBonus(c,overrides)})).sort((a,b)=>(b.b.divination??b.b.classic??-1)-(a.b.divination??a.b.classic??-1));
-    const matched=(p.versus?.n??0)>=3, high=p.history.length?Math.max(...p.history.map(r=>r.score)):null;
+    const withBonuses=variants.map(c=>({c,b:cardBonus(c,corrected)})).sort((a,b)=>(b.b.divination??b.b.classic??-1)-(a.b.divination??a.b.classic??-1));
+    const scores=p.history.map(r=>r.score).filter(Number.isFinite);
+    const matched=(p.versus?.n??0)>=3, high=scores.length?Math.max(...scores):null;
     const positionContext=p.versus?.profileN>=5 ? `Positions ${p.versus.profile} : ${number(p.versus.allowedPerMinute,2)} pt fantasy/min sur ${p.versus.profileN} lignes.` : '';
     const advice=p.available===false?'Forfait signalé. Actualisez le statut avant le match.':
       p.absences.length?'Le split historique mérite un suivi si le coéquipier manque le match.':
@@ -320,7 +324,7 @@ function searchPage() {
     ${metrics([['Sleeper',number(p.central)],['L5 / L10',number(p.l5)+' / '+number(p.l10)],['Moyenne échant.',number(p.sampleMean)+' · '+p.played+' m.'],['Minutes récentes / proj.',number(p.recentMin)+' / '+number(p.minutes)],
     ['Minutes vs précédent',number(p.delta)],['Sorare · Game Week',number(source?.nextClassicFixtureProjectedScore)],
     ['Sorare · Daily',number(source?.nextDailyFixtureProjectedScore)],
-    ['Étoiles',number(variants[0]?.gameplayTierStars??source?.gameplayTierStars)],['40+ / 50+ / 60+',`${p.upside[40]} / ${p.upside[50]} / ${p.upside[60]}`],
+    ['Étoiles',number(variants[0]?.gameplayTierStars??source?.gameplayTierStars)],['40+ / 50+ / 60+',p.upside[40]==null?'—':`${p.upside[40]} / ${p.upside[50]} / ${p.upside[60]}`],
     ['Record L10',number(high)],['Pace estimé',number(p.pace)],['Repos',p.restHours==null?'—':`${number(p.restHours,0)} h${p.backToBack?' · back-to-back':''}`],
     ['Rang adverse Pts pour / contre',p.rank?.offRank?`${p.rank.offRank}/${p.rank.defRank} sur ${p.rank.ranked}`:'—'],
     ['Rating adverse off. / déf.',matched?`${number(p.versus.off)} / ${number(p.versus.def)} · ${p.versus.n} m.`:'—'],
@@ -349,7 +353,8 @@ function settings() {
     ${input('manager','Nom du manager Sleeper',{value:profile.manager??'',extra:'autocomplete="off"'})}
     ${input('sorare','Pseudo public Sorare',{value:profile.sorare??'',extra:'autocomplete="off"'})}
     </div><label>Corrections Divination (une ligne « joueur ou identifiant de carte = pourcentage »)
-    <textarea name="overrides" rows="4" placeholder="Nom du joueur = 15">${esc(text)}</textarea></label>
+    <textarea name="overrides" rows="4" placeholder="Nom du joueur = 15">${esc(text)}</textarea>
+    <small>Si plusieurs versions existent, la correction par nom s’applique à l’édition spéciale la plus élevée. Utilisez l’identifiant de la carte pour cibler une version précise.</small></label>
     <button class="primary" type="submit">Enregistrer</button></form>
     ${cardTitle('Installation', '<p>Sur iPhone ou iPad, ouvrez cette adresse dans Safari, puis touchez Partager → Ajouter à l’écran d’accueil. Sur Mac, dans Safari, choisissez Fichier → Ajouter au Dock.</p>')}
     ${cardTitle('Sources et fraîcheur',`<p>Sleeper ${stamp(league?.retrievedAt)} · Sorare ${stamp(gallery?.retrievedAt)} · calendrier ${stamp(calendar.retrievedAt)} · boxscores ${stamp(recent.retrievedAt)}</p>
@@ -423,7 +428,8 @@ async function submitOptimize(form) {
       contexts.set(name,result);
       return result;
     };
-    const cards=gallery.cards.map(c=>({...c,projection:cardProjection(c,r,schedule,getContext(c.basketballPlayer.displayName),overrides)}));
+    const corrected=currentCardOverrides();
+    const cards=gallery.cards.map(c=>({...c,projection:cardProjection(c,r,schedule,getContext(c.basketballPlayer.displayName),corrected)}));
     lineupResults=optimize(cards,r);
     message(lineupResults.length?`${lineupResults.length} objectifs simulés sur ${cards.filter(c=>c.projection).length} cartes projetables.`:'Aucune composition ne satisfait les contraintes saisies.',!lineupResults.length);
   } catch(error) {message(error.message,true);}

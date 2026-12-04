@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { dayInParis, nightKey, fantasy, parseBox, evaluatePlayer, optimize, cardBonus,
-  aggregate, cardProjection } from '../docs/engines.mjs';
+  aggregate, cardProjection, resolveCardOverrides } from '../docs/engines.mjs';
 import { handle, reportDate } from '../edge/worker.mjs';
 import { parseOfficialReport } from '../docs/official-injuries.mjs';
 
@@ -85,6 +85,28 @@ test('Divination ignores classic power and round aggregation uses the chosen rul
   assert.equal(result.gameCount,2);
   assert.equal(result.central,46);
   assert.equal(result.classicSource,45);
+});
+
+test('a player-level bonus correction leaves cheaper editions and Limited unchanged',()=>{
+  const special=card('Miles Bridges',3,'divination_shiny_variant_1',40,'basketball_forward','-special');
+  const standard=card('Miles Bridges',3,'divination_standard_base',40,'basketball_forward','-standard');
+  const limited={...special,slug:'limited',rarityTyped:'limited',power:'1.050'};
+  const overrides=resolveCardOverrides([special,standard,limited],{milesbridges:.14});
+  assert.equal(cardBonus(special,overrides).divination,.14);
+  assert.equal(cardBonus(standard,overrides).divination,0);
+  assert.equal(cardBonus(limited,overrides).divination,null);
+});
+
+test('unconfigured Sleeper still shows minutes and omits scoring values',()=>{
+  const boxes=[{id:'p',date:'2026-11-25T02:00:00Z',completed:true,
+    home:{code:'MIL'},away:{code:'NYK'},teams:[{code:'MIL',rows:[
+      {key:'replacement',played:true,minutes:20,starter:false,stats:{pts:15}},
+    ]}]}];
+  const result=evaluatePlayer({player:{id:1,full_name:'Replacement',team:'MIL'},boxes,now:Date.parse('2026-11-26')});
+  assert.equal(result.recentMin,20);
+  assert.equal(result.l5,null);
+  assert.equal(result.history[0].score,null);
+  assert.equal(result.upside[40],null);
 });
 
 test('Worker rejects arbitrary queries and sends only predefined read-only methods',async()=>{

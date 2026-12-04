@@ -125,9 +125,10 @@ export function evaluatePlayer({player, game, boxes=[], scoring={}, injuries={},
   const identity=keyName(player.full_name ?? player.name);
   const playerRows=rowsFor(boxes,team,identity);
   const past=playerRows.filter(x=>Date.parse(x.date)<now && x.box.completed);
-  const played=past.filter(x=>x.played).map(x=>({...x,...fantasy(x.stats,scoring)}));
+  const scoreAvailable=Object.keys(scoring).length>0;
+  const played=past.filter(x=>x.played).map(x=>({...x,...(scoreAvailable?fantasy(x.stats,scoring):{score:null,missing:[]})}));
   const last5=played.slice(0,5), last10=played.slice(0,10), baseline=played.slice(5,15);
-  const l5=mean(last5.map(x=>x.score)), l10=mean(last10.map(x=>x.score));
+  const l5=mean(last5.map(x=>x.score).filter(Number.isFinite)), l10=mean(last10.map(x=>x.score).filter(Number.isFinite));
   const changes=[], absences=[], scenarios=[];
   const recentMin=mean(last5.map(x=>x.minutes));
   const oldMin=mean(baseline.map(x=>x.minutes));
@@ -155,7 +156,7 @@ export function evaluatePlayer({player, game, boxes=[], scoring={}, injuries={},
     if (r.starter && r.played && r.key!==identity) starters[r.key]=(starters[r.key]??0)+1;
   }
   let minutes=recentMin==null ? null : (oldMin==null ? recentMin : .7*recentMin+.3*oldMin);
-  const rpm = rate(last5)==null ? null : .6*rate(last5)+.4*rate(played.slice(0,20));
+  const rpm = !scoreAvailable || rate(last5)==null ? null : .6*rate(last5)+.4*rate(played.slice(0,20));
   for (const [other,count] of Object.entries(starters)) {
     const injury=injuries[team]?.[other];
     if (count<3 || !freshInjury(injury,now) || !/out|doubtful|questionable|day.to.day|game.time/i.test(injury.status)) continue;
@@ -170,7 +171,8 @@ export function evaluatePlayer({player, game, boxes=[], scoring={}, injuries={},
     const gain=confirmedSample ? withoutMean-withMean : null;
     const scenario={name:injury.name,status:injury.status,reason:injury.reason,date:injury.date,withN:withPlayer.length,
       withoutN:without.length,withMinutes:withMean,withoutMinutes:withoutMean,gain,
-      withRate:rate(withPlayer),withoutRate:rate(without),evidence:confirmedSample?'Split observé, association':'Échantillon insuffisant'};
+      withRate:scoreAvailable?rate(withPlayer):null,withoutRate:scoreAvailable?rate(without):null,
+      evidence:confirmedSample?'Split observé, association':'Échantillon insuffisant'};
     scenarios.push(scenario);
     if (gain>=2 && confirmedSample) absences.push(scenario);
   }
@@ -190,8 +192,8 @@ export function evaluatePlayer({player, game, boxes=[], scoring={}, injuries={},
   const backToBack=restHours!=null && restHours<29;
   const central = played.length>=3 && minutes!=null && rpm!=null && available && Object.keys(scoring).length
     ? minutes*rpm*paceFactor*efficiencyFactor : null;
-  const history=played.map(r=>r.score);
-  const upside=Object.fromEntries([40,50,60].map(t=>[t,history.filter(value=>value>=t).length]));
+  const history=played.map(r=>r.score).filter(Number.isFinite);
+  const upside=Object.fromEntries([40,50,60].map(t=>[t,scoreAvailable?history.filter(value=>value>=t).length:null]));
   const missing=[...new Set(played.flatMap(r=>r.missing))];
   return {id:player.id,name:player.full_name??player.name,team,positions:player.fantasy_positions??[player.position].filter(Boolean),
     game,opponent,home:game?.home.code===team, injury:selfInjury??null, injuryFresh:freshInjury(selfInjury,now),
@@ -215,6 +217,21 @@ export function cardBonus(card, overrides={}) {
   const divination=card.rarityTyped==='common' ? (Number.isFinite(bySlug)?bySlug:Number.isFinite(byPlayer)?byPlayer:editionBonuses[edition]??null) : null;
   const power=numeric(card.power);
   return {divination,classic:card.rarityTyped!=='common' && power!=null && power>=1 ? power-1 : null};
+}
+
+export function resolveCardOverrides(cards, overrides) {
+  const result=Object.create(null);
+  for(const [key,value] of Object.entries(overrides??{})) {
+    if(!Number.isFinite(value)) continue;
+    const direct=cards.find(c=>c.slug===key && c.rarityTyped==='common');
+    if(direct) {result[direct.slug]=value;continue;}
+    const variants=cards.filter(c=>c.rarityTyped==='common'&&keyName(c.basketballPlayer?.displayName)===key);
+    if(!variants.length) continue;
+    const highest=Math.max(...variants.map(c=>editionBonuses[c.cardEditionName]??-1));
+    const targets=variants.length===1 ? variants : highest>0 ? variants.filter(c=>editionBonuses[c.cardEditionName]===highest) : [];
+    for(const card of targets) if(!Object.hasOwn(overrides,card.slug)) result[card.slug]=value;
+  }
+  return result;
 }
 
 export function aggregate(scores, mode) {

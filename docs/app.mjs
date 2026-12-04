@@ -153,9 +153,20 @@ function scoreCard() {
 const gameList=games=>list(games.map(g=>`<div class="row"><strong>${esc(formatTeam(g))}</strong><time datetime="${esc(g.date)}">${esc(date(g.date))}</time></div>`),'Aucun match futur dans cette période ou calendrier indisponible.');
 function opportunityRow(p) {
   const why=[...p.absences.map(a=>`${a.name} · ${a.status}, +${number(a.gain)} min observées (${a.withN}/${a.withoutN})`),
-    ...p.changes,p.efficiencyFactor>1.015?'Défense adverse favorable dans l’échantillon':null,p.paceFactor>1.015?'Pace favorable':null].filter(Boolean);
-  return `<div class="row">${actions(p.id)} <strong class="num">${number(p.central)} pts · ${number(p.minutes)} min</strong></div>
-    <small>${esc(why.join(' · '))}</small>`;
+    ...p.scenarios.filter(a=>/out|doubtful|questionable|day.to.day|game.time/i.test(a.status)).map(a=>{
+      const repl=a.replacement?` · remplaçant modélisé par poste ${a.replacement.position}, rang ${a.replacement.rank}, +${number(a.projectedGain)} min / +${number(a.projectedFantasyGain)} pts si forfait (hypothèse)`:' · remplaçant non identifié par poste';
+      const offense=a.offensiveShare?.conditionalUsageGain!=null?` · usage offensif conditionnel +${number(a.offensiveShare.conditionalUsageGain*100,1)} pts de part (proxy FGA/FTA/TO)`:'';
+      const assists=a.offensiveShare?.conditionalAssists!=null?` · +${number(a.offensiveShare.conditionalAssists)} passes projetées conditionnelles`:'';
+      return `${a.name} · ${a.status} · ${a.evidence}${repl}${offense}${assists} · source ${a.source}, publié ${date(a.date)}`;
+    }),
+    ...p.changes,p.efficiencyFactor>1.015?'Défense adverse favorable dans l’échantillon':null,p.paceFactor>1.015?'Pace favorable':null,
+    ...(p.matchupSignals??[]).map(x=>`${x.reason} · ${x.evidence}`),
+    p.backToBack?'Back-to-back selon calendrier':null,p.restHours!=null?`${number(p.restHours,0)} h de repos`:null,
+    p.strengthGap!=null?`Marge récente adverse/propre ${number(p.strengthGap)} · proxy blowout, non probabiliste`:null].filter(Boolean);
+  const kind=p.absences.length?'Confirmée · hausse démontrée + historique':p.opportunityType==='ANTICIPATED'?'Anticipée · hypothèse de rôle':'Matchup';
+  return `<div class="row">${actions(p.id)} <strong class="num">${number(p.central)} contextualisés · standard ${number(p.standard)} pts</strong></div>
+    <small>${esc(kind)} · minutes habituelles ${number(p.recentMin)} · projetées ${number(p.minutes)} · gain central ${number(p.expectedGain)} pts · potentiel historique observé ${number(p.potential)} pts · confiance ${esc(p.confidence)}.</small>
+    <small>${p.rotation.promotionIfOut?`Promotion possible au cinq si ${esc(p.rotation.promotionIfOut)} est forfait (hypothèse du modèle). `:''}Cinq ${p.lineup.status==='PROJECTED_FROM_RECENT_BOX'?'probable selon titularisations récentes':'non confirmé'} · ${p.lineup.startedLast5}/${p.lineup.gamesSampled} derniers matchs · ${esc(why.join(' · ')||'Aucune cause confirmée')} · boxscores ESPN récupérés ${esc(date(recent.retrievedAt))}; rapport officiel NBA actualisé ${esc(date(nba.officialPublishedAt))}.</small>`;
 }
 function lowCards(max=3) {
   if(!gallery) return [];
@@ -230,11 +241,15 @@ const horizons={tonight:'Cette nuit',tomorrow:'Nuit suivante',days:'Trois procha
 function sleeperPage() {
   const candidates=availableProspects();
   const opportunities=chooseOpportunities(candidates);
+  const confirmedOpps=opportunities.filter(p=>p.absences.some(a=>/^out$/i.test(a.status)));
+  const anticipatedOpps=opportunities.filter(p=>(p.anticipated||p.changes.length)&&!confirmedOpps.includes(p));
+  const matchupOpps=opportunities.filter(p=>p.matchupSignals?.length);
   const ordered=scouting.sort==='opportunities'?[...opportunities,...candidates.filter(p=>!opportunities.some(q=>q.id===p.id))]:candidates;
   const table=ordered.slice(0,25).map(p=>`<tr><td>${actions(p.id)}<br><small>${esc(p.positions.join('/'))} · ${esc(p.team)}</small></td>
-    <td class="num"><strong>${number(p.central)}</strong><br><small>${number(p.minutes)} min</small></td>
+    <td class="num"><strong>${number(p.central)}</strong><br><small>std ${number(p.standard)} · Δ ${number(p.expectedGain)}</small></td>
+    <td class="num">${number(p.recentMin)} → ${number(p.minutes)} min</td>
     <td>${esc(formatTeam(p.game))}<br><small>${esc(date(p.game.date))}${p.scheduleCount>1?` · ${p.scheduleCount} matchs`:''}</small></td>
-    <td>${esc(p.role)}<br><small>${esc(injuryText(p))}</small></td>
+    <td>${p.lineup.status==='PROJECTED_FROM_RECENT_BOX'?'Cinq probable':'Rotation'} · ${esc(p.role)}<br><small>${esc(injuryText(p))}</small></td>
     <td class="num">${number(p.l5)} / ${number(p.l10)}<br><small>moy. échant. ${number(p.sampleMean)}</small></td>
     <td>${p.upside[40]}/${p.upside[50]}/${p.upside[60]}<br><small>sur ${p.played}</small></td></tr>`);
   const my=league?.rosters.find(r=>r.id===league.myId);
@@ -254,10 +269,12 @@ function sleeperPage() {
     <label>Poste<select name="position"><option value="">Tous</option>${['PG','SG','SF','PF','C'].map(p=>`<option ${p===scouting.position?'selected':''}>${p}</option>`).join('')}</select></label>
     <label>Classement<select name="sort"><option value="context">Projection</option><option value="opportunities" ${scouting.sort==='opportunities'?'selected':''}>Opportunités</option></select></label>
     <button type="button" id="load-horizon">Charger l’historique de la période</button></form>
-    <p class="muted">${candidates.length} estimations · Le tableau projette le prochain match. La période longue classe par moyenne observée sur l’échantillon.</p>
-    ${table.length?`<div class="table-wrap"><table><thead><tr><th>Joueur</th><th>Projection</th><th>Match</th><th>Rotation</th><th>L5 / L10</th><th>40+ / 50+ / 60+ observés</th></tr></thead><tbody>${table.join('')}</tbody></table></div>`:'<p>Actualisez les sources ou chargez l’historique de cette période.</p>'}
+    <p class="muted">${candidates.length} estimations · Le cinq probable est inféré des cinq dernières feuilles de match ESPN, pas confirmé par une source pré-match. Les répartitions sans split et les facteurs pace/défense sont expérimentaux, non backtestés chronologiquement; confiance réduite, aucune probabilité calibrée.</p>
+    ${table.length?`<div class="table-wrap"><table><thead><tr><th>Joueur</th><th>Fantasy contextualisé / standard</th><th>Minutes habituelles → proj.</th><th>Match</th><th>Cinq &amp; rotation</th><th>L5 / L10</th><th>40+ / 50+ / 60+ observés</th></tr></thead><tbody>${table.join('')}</tbody></table></div>`:'<p>Actualisez les sources ou chargez l’historique de cette période.</p>'}
     </article>
-    ${cardTitle('Signaux d’opportunité',list(opportunities.slice(0,10).map(opportunityRow),'Aucun signal étayé pour cette sélection.'))}
+    ${cardTitle('Opportunités confirmées',list(confirmedOpps.slice(0,6).map(opportunityRow),'Pas de split d’absence confirmé avec échantillon suffisant.'))}
+    ${cardTitle('Opportunités anticipées',list(anticipatedOpps.slice(0,8).map(opportunityRow),'Aucun scénario de rotation signalé; une absence nouvelle peut rester non quantifiable.'))}
+    ${cardTitle('Opportunités de matchup',list(matchupOpps.slice(0,8).map(opportunityRow),'Contexte pace/défense/repos indisponible ou neutre.'))}
     ${cardTitle('Décisions de roster',`<p>${esc(movement)}</p><p class="muted">Pour un joueur régulier à L10, évaluez sa valeur d’échange avant de le libérer. Aucune valeur de trade confirmée.</p>`)}</div>`;
 }
 
@@ -278,14 +295,15 @@ function sorarePage() {
   for(const board of boards) choicesBoard[board.slug]=`GW ${board.gameWeek} · ${board.displayName} · ${board.slug.includes('in_season')?'In-Season':board.slug.split('nba-').at(-1).replaceAll('_',' ')}`;
   const boardInfo=readRules?`<p class="muted">${esc(readRules.displayName)} · GW ${esc(readRules.gameWeek)} · clôture ${esc(date(readRules.cutOffDate))} · ${esc(readRules.format?.title??'')}${readRules.displayedRules?.sumOfAverageScores!=null?' · cap de scores moyens officiel '+esc(readRules.displayedRules.sumOfAverageScores):''}</p>`:'';
   const optimized=lineupResults.map(row=>cardTitle(row.label,`
-    <p class="score">${number(row.central)} pts</p><p>${number(row.stars)} ★ · haut historique modélisé ${number(row.upside)} pts
+      <p class="score">${number(row.central)} pts contextualisés</p><p>${number(row.stars)} ★ · haut historique modélisé ${number(row.upside)} pts
     ${row.target==null?'':` · objectif ${number(row.target,0)} · ${row.central>=row.target?'atteint en projection':'écart '+number(row.target-row.central)+' pts'}`}</p>
     ${list(row.cards.map(c=>{const p=c.basketballPlayer,b=c.projection.bonuses, local=findPlayer(p.displayName);
+      const ctx=local?projection(local,future(gamesNow()).find(g=>teamHas(g,local.team))):null;
       return `<div class="row">${local?actions(local.id):esc(p.displayName)}<strong>${number(c.projection.central)} pts · ${number(c.gameplayTierStars)} ★</strong></div>
       <small>${esc(c.cardEditionName??c.rarityTyped)} · Divination ${b.divination==null?'—':number(100*b.divination,0)+' %'} · classique ${b.classic==null?'—':number(100*b.classic,1)+' %'}
-      · ${c.projection.gameCount} match(s) modélisé(s)${c.projection.coverage?'':' · couverture partielle'}
-      · projection GW Sorare ${number(c.projection.classicSource)}</small>`;}))}`)).join('');
-  return `<h1>Sorare NBA</h1><p class="muted">Galerie publique · Étoiles, éditions, projections de source et simulations.</p><div class="stack">
+      · standard ${number(c.projection.standard)} · gain contextuel ${number(c.projection.expectedGain)} · facteur ${number(c.projection.contextFactor,2)} · ${c.projection.gameCount} match(s) modélisé(s)${c.projection.coverage?'':' · couverture partielle'}
+      · projection GW Sorare source ${number(c.projection.classicSource)}${ctx?` · minutes ${number(ctx.recentMin)}→${number(ctx.minutes)} · ${ctx.lineup.status==='PROJECTED_FROM_RECENT_BOX'?'cinq probable basé boxscores':'cinq non confirmé'} · modèle Sleeper ${number(ctx.standard)}→${number(ctx.central)} · ${ctx.matchupSignals.map(x=>esc(x.reason)).join('; ')||'aucun facteur matchup étayé'} · contexte du ${esc(date(recent.retrievedAt))}`:' · catalogue Sleeper/contexte indisponible'}</small>`;}))}`)).join('');
+  return `<h1>Sorare NBA</h1><p class="muted">Galerie publique · projection standard et contextualisée. Le gain relatif du modèle Sleeper est répercuté avec shrinkage exploratoire de 25 %; cette adaptation n’est pas validée par backtest Sorare et le score Sorare source reste affiché.</p><div class="stack">
     ${cardTitle('Galerie',`<div class="row"><strong>${cards.length} cartes · ${Object.entries(inventory).map(([k,v])=>v+' '+(rarityLabels[k]??k)).map(esc).join(' · ')}</strong>${stamp(gallery?.retrievedAt)}</div>${!gallery?'<p>Renseignez votre pseudo dans les <a href="#parametres">paramètres</a>, puis actualisez.</p>':''}`)}
     <article class="panel"><h2>Optimiseur</h2><form id="optimize">
     <div class="form-grid">${choices('board','Compétition publique',choicesBoard)}
@@ -329,7 +347,7 @@ function searchPage() {
     return `<article class="panel"><div class="row"><h2>${esc(p.name)}</h2><button type="button" data-watch="${esc(p.id)}">${watch.includes(p.id)?'Retirer du suivi':'Surveiller'}</button></div>
     <p>${esc(p.team??'Équipe inconnue')} · ${esc(p.positions.join('/'))} · ${esc(p.role)}</p>
     <p>${p.game?esc(formatTeam(p.game)+' · '+date(p.game.date)):'Prochain match indisponible'} · ${esc(injuryText(p))}</p>
-    ${metrics([['Sleeper',number(p.central)],['L5 / L10',number(p.l5)+' / '+number(p.l10)],['Moyenne échant.',number(p.sampleMean)+' · '+p.played+' m.'],['Minutes récentes / proj.',number(p.recentMin)+' / '+number(p.minutes)],
+    ${metrics([['Standard / contextualisé',number(p.standard)+' / '+number(p.central)],['Gain attendu vs standard',number(p.expectedGain)],['L5 / L10',number(p.l5)+' / '+number(p.l10)],['Moyenne échant.',number(p.sampleMean)+' · '+p.played+' m.'],['Minutes habituelles / proj.',number(p.recentMin)+' / '+number(p.minutes)],
     ['Minutes vs précédent',number(p.delta)],['Sorare · Game Week',number(source?.nextClassicFixtureProjectedScore)],
     ['Sorare · Daily',number(source?.nextDailyFixtureProjectedScore)],
     ['Étoiles',number(variants[0]?.gameplayTierStars??source?.gameplayTierStars)],['40+ / 50+ / 60+',p.upside[40]==null?'—':`${p.upside[40]} / ${p.upside[50]} / ${p.upside[60]}`],

@@ -1,17 +1,20 @@
 :root {
   color-scheme: dark;
-  --bg: #111717;
-  --panel: #192221;
-  --panel-alt: #202c29;
-  --line: #36443f;
-  --ink: #f3f5e8;
-  --muted: #b6c4b8;
-  --accent: #d7ed95;
-  --warn: #f4cba7;
+  --bg: #0b1020;
+  --panel: #141d31;
+  --panel-alt: #1c2943;
+  --line: #33415f;
+  --ink: #f4f6ff;
+  --muted: #b0bed8;
+  --accent: #64e6d1;
+  --warn: #ffbe76;
+  --pink: #f08ccd;
+  --blue: #8aa8ff;
+  --green: #9ce68f;
   font: 16px/1.55 system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
 }
 * { box-sizing: border-box }
-body { margin: 0; color: var(--ink); background: var(--bg) }
+body { margin: 0; color: var(--ink); background: radial-gradient(ellipse at 12% 0%,#1d3153 0%,transparent 34rem),radial-gradient(ellipse at 95% 15%,#35234d 0%,transparent 32rem),var(--bg); background-attachment: fixed }
 a { color: var(--accent) }
 button, input, select, textarea { font: inherit }
 button, a, input, select, textarea { -webkit-tap-highlight-color: transparent }
@@ -23,7 +26,7 @@ button, a, input, select, textarea { -webkit-tap-highlight-color: transparent }
 .brand small { display: block; color: var(--muted); font-weight: 500; margin-top: .2rem }
 nav { display: flex; gap: .45rem; overflow-x: auto; margin-block: .6rem 0; scrollbar-width: thin }
 nav a { flex: 0 0 auto; display: grid; place-items: center; min-height: 2.8rem; color: var(--muted); text-decoration: none; padding: .45rem .8rem; border-radius: .6rem; font-size: .92rem }
-nav a[aria-current] { color: var(--ink); background: var(--panel-alt); font-weight: 700 }
+nav a[aria-current] { color: #071724; background: linear-gradient(110deg,var(--accent),#a1f2c7); font-weight: 800; box-shadow: 0 0 .85rem #64e6d144 }
 h1 { margin: .25rem 0 .45rem; font-size: clamp(2.05rem, 5vw, 3.65rem); line-height: 1.04; letter-spacing: -.055em }
 h2 { font-size: 1.25rem; line-height: 1.22; margin: 0 0 .7rem }
 h3 { font-size: 1.07rem; line-height: 1.25; margin: 0 0 .4rem }
@@ -32,25 +35,28 @@ small, .muted, .status, footer { color: var(--muted) }
 .status { min-height: 1.55rem; margin-block: .8rem }
 .grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 22rem),1fr)); gap: .75rem }
 .stack { display: grid; gap: .85rem; margin-block: 1rem }
-.panel { background: var(--panel); border: 1px solid var(--line); border-radius: .95rem; padding: 1rem; min-width: 0 }
-.hero { background: linear-gradient(132deg,#283b25 0%,#1d2b24 55%,#191f1f 100%); padding: clamp(1.15rem,4vw,2.4rem); border-color: #4a5943 }
+.panel { background: linear-gradient(145deg,#17233aee,#121a2bee); border: 1px solid var(--line); border-radius: 1.05rem; padding: 1rem; min-width: 0; box-shadow: 0 14px 36px #02061744 }
+.panel h2 { color: var(--blue) }
+.hero { position: relative; overflow: hidden; background: linear-gradient(118deg,#16465a 0%,#243269 50%,#542c67 100%); padding: clamp(1.25rem,4vw,2.6rem); border-color: #6787e877; box-shadow: 0 20px 50px #111f5166 }
+.hero::after { content: ''; position: absolute; width: 18rem; height: 18rem; border: 1px solid #ffffff22; border-radius: 50%; right: -5rem; top: -10rem; box-shadow: 0 0 0 2rem #ffffff08,0 0 0 4rem #ffffff06 }
 .eyebrow { color: var(--accent); text-transform: uppercase; letter-spacing: .12em; font-weight: 700; font-size: .84rem; margin: 0 0 .55rem }
-.score { font-size: clamp(1.65rem,5vw,2.7rem); color: var(--accent); font-weight: 800; font-variant-numeric: tabular-nums }
-.pill { display: inline-block; border: 1px solid var(--line); border-radius: 2rem; padding: .13rem .54rem; color: var(--muted); font-size: .83rem }
+.score { font-size: clamp(1.65rem,5vw,2.7rem); color: var(--accent); font-weight: 850; font-variant-numeric: tabular-nums; text-shadow: 0 0 1.2rem #64e6d144 }
+.pill { display: inline-block; border: 1px solid #64e6d177; border-radius: 2rem; padding: .13rem .54rem; color: var(--accent); background: #64e6d111; font-size: .83rem }
 .warn { color: var(--warn) }
 .list { list-style: none; padding: 0; margin: 0 }
-.list li { border-top: 1px solid var(--line); padding-block: .6rem }
+.list li { border-top: 1px solid var(--line); padding: .7rem .2rem; border-image: linear-gradient(90deg,#64e6d155,#8aa8ff44,#f08ccd33) 1 }
 .list li:first-child { border-top: 0 }
 .row { display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; flex-wrap: wrap }
 .controls { display: flex; flex-wrap: wrap; align-items: end; gap: .55rem }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap: .65rem }
 label { display: grid; gap: .22rem; color: var(--muted); font-size: .93rem }
-input, select, textarea { width: 100%; color: var(--ink); border: 1px solid #5b6d62; background: #101817; border-radius: .5rem; min-height: 2.75rem; padding: .4rem .55rem; font-size: 1rem }
-input[type=checkbox] { width: 1.2rem; min-height: 1.2rem; accent-color: var(--accent) }
+input, select, textarea { width: 100%; color: var(--ink); border: 1px solid #50638a; background: #0c1425; border-radius: .65rem; min-height: 2.75rem; padding: .4rem .55rem; font-size: 1rem }
+input[type=checkbox] { width: 1.2rem; min-height: 1.2rem; accent-color: var(--pink) }
 .checkbox { display: flex; align-items: center; gap: .5rem; margin-block: .7rem }
 textarea { resize: vertical }
-button, .button { padding: .5rem .85rem; min-height: 2.75rem; color: var(--ink); background: var(--panel-alt); border: 1px solid #5b6d62; border-radius: .55rem; cursor: pointer; font-weight: 675 }
-.primary { color: #141d0f; background: var(--accent); border-color: var(--accent) }
+button, .button { padding: .5rem .85rem; min-height: 2.75rem; color: var(--ink); background: linear-gradient(120deg,#253553,#202b47); border: 1px solid #6176a1; border-radius: .65rem; cursor: pointer; font-weight: 700; transition: transform .16s ease,filter .16s ease }
+button:hover { filter: brightness(1.14); transform: translateY(-1px) }
+.primary { color: #081b23; background: linear-gradient(110deg,var(--accent),#a3f19e); border-color: transparent; box-shadow: 0 7px 22px #64e6d133 }
 button:disabled { opacity: .6; cursor: wait }
 .text-button { min-height: 2.75rem; background: transparent; padding: 0; border: 0; color: var(--accent); text-align: left }
 .num { font-variant-numeric: tabular-nums; white-space: nowrap }

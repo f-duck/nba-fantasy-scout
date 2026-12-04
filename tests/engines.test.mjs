@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dayInParis, nightKey, fantasy, parseBox, evaluatePlayer, optimize, cardBonus,
+import { dayInParis, nightKey, fantasy, parseBox, evaluatePlayer, chooseOpportunities, optimize, cardBonus,
   aggregate, cardProjection, resolveCardOverrides } from '../docs/engines.mjs';
 import { handle, reportDate } from '../edge/worker.mjs';
 import { parseOfficialReport } from '../docs/official-injuries.mjs';
@@ -51,6 +51,48 @@ test('absence split requires recorded inactive rows and excludes future games',(
   assert.equal(p.absences[0].gain,8);
   assert.equal(p.absences[0].withoutN,3);
   assert(p.central>p.recentMin);
+  assert.equal(p.opportunityType,'HISTORICAL_AND_ANTICIPATED');
+  assert.equal(p.expectedGain,p.central-p.standard);
+  assert(p.factors.some(x=>x.key==='pace'&&x.sampleN>=0));
+  assert.equal(p.potential,26);
+});
+
+test('uncertain starter absence stays a model scenario and is not counted as demonstrated gain',()=>{
+  const boxes=Array.from({length:6},(_,i)=>({id:String(i),completed:true,date:`2026-11-${String(i+1).padStart(2,'0')}T02:00:00Z`,
+    home:{code:'MIL',points:100},away:{code:'NYK',points:104},teams:[{code:'MIL',possessions:100,rows:[
+      {key:'replacement',played:true,minutes:20+i,starter:false,stats:{pts:15}},
+      {key:'starter',played:i!==5,starter:i!==5,minutes:i===5?0:35,stats:{pts:20}},
+    ]},{code:'NYK',possessions:100,rows:[]}]}));
+  const p=evaluatePlayer({player:{id:1,full_name:'Replacement',team:'MIL'},boxes,scoring:{pts:1},
+    injuries:{MIL:{starter:{status:'Questionable',name:'Starter',date:'2026-11-06T14:00Z'}}},now:Date.parse('2026-11-07T14:00Z')});
+  assert.equal(p.absences.length,0);
+  assert.equal(p.anticipated,true);
+  assert.equal(p.opportunityType,'ANTICIPATED');
+  assert(chooseOpportunities([p]).length===1);
+  assert.notEqual(p.minutes,p.recentMin);
+  assert.equal(p.expectedGain,p.central-p.standard);
+  assert(p.factors.every(x=>typeof x.source==='string'&&Number.isFinite(x.sampleN)));
+});
+
+test('new starter absence gets a low-confidence positional rotation estimate without a historical split',()=>{
+  const boxes=Array.from({length:5},(_,i)=>({id:String(i),completed:true,date:`2026-11-${String(i+1).padStart(2,'0')}T02:00:00Z`,
+    home:{code:'MIL',points:100},away:{code:'NYK',points:104},teams:[{code:'MIL',possessions:100,rows:[
+      {key:'replacement',played:true,minutes:20,starter:false,position:'PG',stats:{pts:14,ast:4,fga:12,fta:2,to:1}},
+      {key:'backup',played:true,minutes:9,starter:false,position:'PG',stats:{pts:5,ast:1,fga:5,fta:0,to:1}},
+      {key:'starter',played:i!==4,minutes:i===4?0:30,starter:i!==4,position:'PG',stats:{pts:20,ast:7,fga:16,fta:4,to:2}},
+    ]},{code:'NYK',possessions:100,rows:[]}]}));
+  const p=evaluatePlayer({player:{id:1,full_name:'Replacement',team:'MIL',position:'PG',fantasy_positions:['PG']},boxes,
+    scoring:{pts:1},injuries:{MIL:{starter:{status:'Out',name:'Starter',date:'2026-11-05T14:00Z',source:'NBA report'}}},
+    now:Date.parse('2026-11-06T14:00Z')});
+  assert.equal(p.absences.length,0);
+  assert.equal(p.anticipated,true);
+  assert.equal(p.scenarios[0].replacement.rank,1);
+  assert.equal(p.scenarios[0].replacement.position,'PG');
+  assert(p.scenarios[0].projectedGain>0);
+  assert(p.scenarios[0].offensiveShare.conditionalUsageGain>0);
+  assert(p.scenarios[0].offensiveShare.conditionalAssists>0);
+  assert(p.minutes>p.recentMin);
+  assert.equal(p.confidence,'Faible · absence sans split, minutes modélisées');
 });
 
 function card(name,stars,edition,points,position='basketball_guard',suffix='') {

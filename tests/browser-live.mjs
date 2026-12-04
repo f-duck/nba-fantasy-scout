@@ -40,6 +40,11 @@ try {
   assert.match(sleeper,/\d.*–.*\d/);
   const scoutRows=await app.locator('table').last().locator('tbody tr').count();
   assert(scoutRows>=1);
+  const opportunityText=await app.locator('#view').textContent();
+  for(const heading of ['Opportunités confirmées','Opportunités anticipées','Opportunités de matchup'])
+    assert(opportunityText.includes(heading),`catégorie manquante: ${heading}`);
+  assert.match(opportunityText,/Fantasy contextualisé \/ standard/);
+  assert.match(await app.evaluate(()=>getComputedStyle(document.body).backgroundImage),/radial-gradient/);
   assert(await app.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'overflow horizontal de la page');
 
   await app.getByRole('link',{name:'Recherche',exact:true}).click();
@@ -58,6 +63,7 @@ try {
   await app.getByRole('heading',{name:'Sorare NBA',exact:true}).waitFor();
   const inventory=await app.locator('article').first().textContent();
   assert.match(inventory,/\d{3,4} cartes/);
+  assert.match(await app.locator('#view').textContent(),/shrinkage exploratoire de 25 %/);
   if(process.env.NBA_SCOUT_WINDOW_START && process.env.NBA_SCOUT_WINDOW_END) {
     await app.locator('[name=manualCompetition]').fill('Divination · simulation');
     await app.locator('[name=manualWeek]').fill('124');
@@ -98,7 +104,7 @@ try {
   await desktop.getByRole('link',{name:'Sleeper',exact:true}).click();
   await desktop.getByRole('heading',{name:'Mon effectif',exact:true}).waitFor();
   assert(await desktop.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'overflow horizontal desktop');
-  console.log(JSON.stringify({refreshStatus,sleeper,scoutRows,analysed,inventory:inventory.trim(),offline:true,
+  console.log(JSON.stringify({refreshStatus,sleeper,scoutRows,opportunityCategories:true,analysed,inventory:inventory.trim(),offline:true,
     officialPDF:sourceProof.match(/\d+ statuts officiels/)?.[0]??null,desktop:true,autoLoaded:true,customSettingsPreserved:true,
     viewport:await app.evaluate(()=>innerWidth),noPageErrors:true}));
 } finally {

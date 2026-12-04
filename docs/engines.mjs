@@ -97,6 +97,33 @@ const rate = rows => {
 };
 const freshInjury = (entry,now) => entry?.date && Date.parse(entry.date)<=now && now-Date.parse(entry.date)<3*DAY;
 const eventTeam=(game,code)=>game.home.code===code || game.away.code===code;
+const positionGroup=value=>({PG:'G',SG:'G',G:'G',SF:'F',PF:'F',F:'F',C:'C'}[String(value??'').toUpperCase()]??null);
+
+function rotationGain(boxes, team, candidate, missingPlayer) {
+  const recent=boxes.slice(0,5).map(b=>b.teams.find(s=>s.code===team)?.rows??[]);
+  const baselineGames=recent.filter(rows=>rows.find(r=>r.key===missingPlayer)?.played);
+  const candidateRows=baselineGames.map(rows=>rows.find(r=>r.key===candidate)).filter(r=>r?.played&&r.minutes>0);
+  const missingRows=recent.map(rows=>rows.find(r=>r.key===missingPlayer)).filter(r=>r?.played&&r.starter&&r.minutes>0);
+  const candidatePosition=candidateRows[0]?.position, missingPosition=missingRows[0]?.position;
+  const candidateGroup=positionGroup(candidatePosition), missingGroup=positionGroup(missingPosition);
+  if (!candidateRows.length||!missingRows.length||!candidateGroup||candidateGroup!==missingGroup) return null;
+  const peerMap=new Map();
+  for (const rows of baselineGames) for (const r of rows) {
+    if (!r.played||r.starter||r.minutes<=0||positionGroup(r.position)!==missingGroup) continue;
+    const item=peerMap.get(r.key)??{minutes:[],position:r.position};item.minutes.push(r.minutes);peerMap.set(r.key,item);
+  }
+  const peers=[...peerMap].filter(([,v])=>v.minutes.length>=2).map(([key,v])=>({key,mean:mean(v.minutes),n:v.minutes.length}));
+  const candidateMean=mean(candidateRows.map(r=>r.minutes));
+  const ordered=peers.sort((a,b)=>b.mean-a.mean);
+  const candidateRank=ordered.findIndex(x=>x.key===candidate)+1;
+  if (candidateRank<1||candidateRank>3) return null;
+  const denominator=ordered.reduce((sum,x)=>sum+x.mean,0);
+  if (!denominator) return null;
+  const missingMinutes=mean(missingRows.map(r=>r.minutes));
+  const share=candidateMean/denominator;
+  return {gain:missingMinutes*share,missingMinutes,share,rank:candidateRank,position:candidatePosition,
+    sampleN:candidateRows.length,source:'ESPN boxscores · rotation par poste · hypothèse de redistribution'};
+}
 
 export function teamMetrics(boxes, team, priorTo, scoring, position=null) {
   const matched=boxes.filter(b=>Date.parse(b.date)<priorTo && b.completed && eventTeam(b,team))
@@ -159,7 +186,8 @@ export function evaluatePlayer({player, game, boxes=[], scoring={}, injuries={},
   const rpm = !scoreAvailable || rate(last5)==null ? null : .6*rate(last5)+.4*rate(played.slice(0,20));
   for (const [other,count] of Object.entries(starters)) {
     const injury=injuries[team]?.[other];
-    if (count<3 || !freshInjury(injury,now) || !/out|doubtful|questionable|day.to.day|game.time/i.test(injury.status)) continue;
+    if (count<2 || !freshInjury(injury,now) || !/out|doubtful|questionable|day.to.day|game.time/i.test(injury.status)) continue;
+    const modeled=rotationGain(recentTeam,team,identity,other);
     const withPlayer=[], without=[];
     for (const row of played) {
       const teammate=row.side.rows.find(r=>r.key===other);
@@ -169,15 +197,32 @@ export function evaluatePlayer({player, game, boxes=[], scoring={}, injuries={},
     const withMean=mean(withPlayer.map(x=>x.minutes)), withoutMean=mean(without.map(x=>x.minutes));
     const confirmedSample=withPlayer.length>=2 && without.length>=2;
     const gain=confirmedSample ? withoutMean-withMean : null;
+    const absentRows=rowsFor(boxes,team,other).filter(x=>x.played&&Date.parse(x.date)<now).slice(0,10);
+    const absentUsage=mean(absentRows.map(usage).filter(Number.isFinite));
+    const assistRate=mean(last5.map(x=>Number.isFinite(x.stats.ast)&&x.minutes>0?x.stats.ast/x.minutes:null).filter(Number.isFinite));
     const scenario={name:injury.name,status:injury.status,reason:injury.reason,date:injury.date,withN:withPlayer.length,
       withoutN:without.length,withMinutes:withMean,withoutMinutes:withoutMean,gain,
       withRate:scoreAvailable?rate(withPlayer):null,withoutRate:scoreAvailable?rate(without):null,
-      evidence:confirmedSample?'Split observé, association':'Échantillon insuffisant'};
+      evidence:confirmedSample?'Split observé, association':'Échantillon insuffisant',
+      source:injury.official?'Rapport officiel NBA':injury.source??'API blessures ESPN',
+      replacement:modeled?{...modeled,confidence:'Faible · estimateur de rotation'}:null,
+      projectedGain:confirmedSample?Math.max(0,gain??0):modeled?.gain??null,
+      projectedWithMinutes:minutes==null?null:minutes+(confirmedSample?Math.max(0,gain??0):modeled?.gain??0),
+      offensiveShare:{observedUsageDelta:usageDelta,playerUsageShare:mean(last5.map(usage).filter(Number.isFinite)),
+        absentUsageShare:absentUsage,conditionalUsageGain:modeled&&absentUsage!=null?absentUsage*modeled.share:null,
+        candidateAssistsPerMinute:assistRate,conditionalAssists:modeled&&assistRate!=null?modeled.gain*assistRate:null,
+        source:'FGA + 0,44 FTA + TO observés; passes conditionnelles = AST/min du joueur × minutes modélisées'}};
     scenarios.push(scenario);
     if (gain>=2 && confirmedSample) absences.push(scenario);
   }
-  const strongest=absences.filter(x=>/^out$/i.test(x.status)).sort((a,b)=>b.gain-a.gain)[0];
-  if (strongest && minutes!=null) minutes = clamp(minutes + .45*(strongest.withoutMinutes-minutes),0,44);
+  // Combine independent, observed absence deltas. Only confirmed OUT statuses
+  // affect the central projection; uncertain statuses remain scenarios.
+  const confirmedOut=absences.filter(x=>/^out$/i.test(x.status));
+  const absenceMinutes=confirmedOut.reduce((sum,x)=>sum+Math.max(0,x.withoutMinutes-x.withMinutes),0);
+  const fallbackMinutes=scenarios.filter(x=>/^out$/i.test(x.status)&&!absences.includes(x)&&x.replacement)
+    .reduce((sum,x)=>sum+Math.max(0,x.replacement.gain),0);
+  const projectedAbsenceMinutes=minutes==null?0:Math.min(absenceMinutes+fallbackMinutes,Math.max(0,44-minutes));
+  if (minutes!=null && projectedAbsenceMinutes>0) minutes=clamp(minutes+projectedAbsenceMinutes,0,44);
   const available=!verifiedOut;
   const opponent=game ? (game.home.code===team ? game.away.code : game.home.code) : null;
   const own=game ? teamMetrics(boxes,team,now,scoring) : null;
@@ -185,28 +230,63 @@ export function evaluatePlayer({player, game, boxes=[], scoring={}, injuries={},
   const pace=own?.n>=3 && versus?.n>=3 ? mean([own.pace,versus.pace]) : null;
   const paceFactor=pace==null?1:clamp(1+.45*(pace/100-1),.94,1.06);
   const efficiencyFactor=versus?.n>=4 ? clamp(1+.4*(versus.def/114-1),.93,1.07) : 1;
-  const strengthGap=own?.n>=4 && versus?.n>=4 ? Math.abs(own.margin-versus.margin) : null;
+  const expectedMargin=own?.n>=4 && versus?.n>=4 ? (own.margin-versus.margin)/2 : null;
+  const strengthGap=expectedMargin==null?null:Math.abs(expectedMargin);
   const previous=game ? games.filter(g=>eventTeam(g,team)&&!g.inactive&&Date.parse(g.date)<Date.parse(game.date))
     .sort((a,b)=>Date.parse(b.date)-Date.parse(a.date))[0] : null;
   const restHours=previous ? (Date.parse(game.date)-Date.parse(previous.date))/3600e3 : null;
   const backToBack=restHours!=null && restHours<29;
-  const central = played.length>=3 && minutes!=null && rpm!=null && available && Object.keys(scoring).length
+  const standard=played.length>=3 && recentMin!=null && rpm!=null && available && scoreAvailable
+    ? recentMin*rpm : null;
+  const central = played.length>=3 && minutes!=null && rpm!=null && available && scoreAvailable
     ? minutes*rpm*paceFactor*efficiencyFactor : null;
+  for(const scenario of scenarios) scenario.projectedFantasyGain=scenario.projectedGain!=null&&rpm!=null
+    ? scenario.projectedGain*rpm*paceFactor*efficiencyFactor:null;
   const history=played.map(r=>r.score).filter(Number.isFinite);
   const upside=Object.fromEntries([40,50,60].map(t=>[t,scoreAvailable?history.filter(value=>value>=t).length:null]));
   const missing=[...new Set(played.flatMap(r=>r.missing))];
+  const opponentAbsences=Object.values(injuries[opponent]??{}).filter(x=>freshInjury(x,now)&&/^out$/i.test(x.status));
+  const matchupSignals=[];
+  if(versus?.n>=4 && versus.def>114) matchupSignals.push({key:'defense',reason:`Défense adverse au-dessus du repère 114 (${versus.def.toFixed(1)} pts/100 poss., n=${versus.n})`,evidence:'Boxscores ESPN'});
+  if(versus?.profileN>=5&&versus.allowedPerMinute!=null) matchupSignals.push({key:'position',reason:`Adversaire concède ${versus.allowedPerMinute.toFixed(2)} fantasy/min au poste ${player.position} (n=${versus.profileN}); comparaison league non validée`,evidence:'Boxscores ESPN'});
+  if(pace!=null&&pace>100) matchupSignals.push({key:'pace',reason:`Pace projeté élevé (${pace.toFixed(1)} possessions estimées)`,evidence:'Boxscores ESPN'});
+  if(backToBack) matchupSignals.push({key:'fatigue',reason:`Back-to-back · repos ${restHours.toFixed(1)} h`,evidence:'Calendrier ESPN'});
+  for(const a of opponentAbsences) matchupSignals.push({key:'opponent_absence',reason:`Absence défensive adverse signalée: ${a.name} · ${a.status}`,evidence:a.source??'Rapport blessure'});
+  if(strengthGap!=null&&strengthGap>=12) matchupSignals.push({key:'blowout',reason:`Marge attendue proxy ${strengthGap.toFixed(1)} pts; indicateur non calibré`,evidence:'Moyennes ESPN boxscores'});
+  const factors=[
+    {key:'absence',label:'Absences confirmées',value:projectedAbsenceMinutes,unit:'min',sampleN:confirmedOut.reduce((n,x)=>n+x.withN+x.withoutN,0),
+      source:confirmedOut.length?'Sleeper boxscores · DNP + rapport blessure':'Aucun forfait quantifié'},
+    {key:'pace',label:'Pace',value:paceFactor-1,unit:'ratio',sampleN:Math.min(own?.n??0,versus?.n??0),source:'ESPN boxscores · rythme estimé'},
+    {key:'defense',label:'Défense adverse',value:efficiencyFactor-1,unit:'ratio',sampleN:versus?.n??0,source:'ESPN boxscores · rating défensif récent'},
+    {key:'position',label:'Profil de poste concédé',value:versus?.allowedPerMinute??null,unit:'fantasy/min',sampleN:versus?.profileN??0,source:versus?.profile?'ESPN boxscores · poste ESPN '+versus.profile:'Poste ou échantillon indisponible'},
+    {key:'rest',label:'Repos',value:restHours,unit:'hours',sampleN:previous?1:0,source:previous?'Calendrier ESPN':'Calendrier indisponible'},
+    {key:'blowout',label:'Risque de blowout · proxy marge',value:strengthGap,sampleN:Math.min(own?.n??0,versus?.n??0),source:'ESPN boxscores · marges récentes, pas une probabilité'},
+  ];
+  const anticipated=scenarios.some(x=>/out|doubtful|questionable|day.to.day|game.time/i.test(x.status));
+  const confidence=anticipated&&!absences.length?'Faible · absence sans split, minutes modélisées':
+    played.length>=10?'Modérée · historique L10':played.length>=5?'Limitée · historique court':'Faible · petit échantillon';
+  const probableStarter=last5.length>=3&&started/last5.length>=.6;
+  const rotationLineup={status:probableStarter?'PROJECTED_FROM_RECENT_BOX':'NOT_CONFIRMED',startedLast5:started,
+    gamesSampled:last5.length,source:'ESPN boxscores · titularisations passées; projection du modèle, aucun flux pré-match',
+    lastObservedAt:last5[0]?.date??null};
+  const opportunityType=confirmedOut.length&&projectedAbsenceMinutes>0?'HISTORICAL_AND_ANTICIPATED':
+    anticipated||changes.length?'ANTICIPATED':null;
   return {id:player.id,name:player.full_name??player.name,team,positions:player.fantasy_positions??[player.position].filter(Boolean),
     game,opponent,home:game?.home.code===team, injury:selfInjury??null, injuryFresh:freshInjury(selfInjury,now),
     available,role,started,played:played.length,recentMin,minutes,delta,usageDelta,l5,l10,sampleMean:mean(history),upside,
     history:played.slice(0,10).map(r=>({score:r.score,minutes:r.minutes,date:r.date,id:r.box.id,starter:r.starter})),
-    changes,absences,scenarios,central,rpm,pace,paceFactor,efficiencyFactor,
+    changes,absences,scenarios,central,standard,expectedGain:central!=null&&standard!=null?central-standard:null,
+    potential:history.length?Math.max(...history):null,confidence,
+    factors,matchupSignals,anticipated,opportunityType,lineup:rotationLineup,rotation:{role,started,recentMinutes:recentMin,
+      promotionIfOut:scenarios.find(x=>x.replacement?.rank===1)?.name??null},rpm,pace,paceFactor,efficiencyFactor,
     quality:central==null?'Projection indisponible':missing.length?'Estimation · scoring partiel':'Estimation · minutes observées',
     missing,own,versus,rank:ranks[opponent],strengthGap,backToBack,restHours};
 }
 
 export function chooseOpportunities(players) {
   const signal = player => (player.absences.some(a=>/^out$/i.test(a.status))?10:player.absences.length?6:0)
-    + 2.5*player.changes.length + (player.efficiencyFactor>1.015?2:0) + (player.paceFactor>1.015?1:0);
+    + (player.scenarios?.some(a=>/out|doubtful|questionable|day.to.day|game.time/i.test(a.status))?5:0)
+    + 2.5*player.changes.length + (player.matchupSignals?.length??0);
   return players.filter(p=>p.available && signal(p)>0 && p.central!=null)
     .map(p=>({...p,signal:signal(p)})).sort((a,b)=>b.signal-a.signal || b.central-a.central);
 }
@@ -257,14 +337,17 @@ export function cardProjection(card, rules, games=[], player=null, overrides={})
   const projection=Number.isFinite(official)?official:mean(recent);
   const other=mean(recent);
   const useDates=rules.mode==='single'?[dates[0]]:dates;
-  const contextFactor=player?.central!=null && player.l10>=8 ? clamp(1+.25*(player.central/player.l10-1),.85,1.15) : 1;
+  const contextRatio=player?.central!=null&&player.standard>0 ? player.central/player.standard : null;
+  const contextFactor=contextRatio!=null ? clamp(1+.25*(contextRatio-1),.85,1.15) : 1;
   const central=aggregate(useDates.map(d=>d===first?projection:other==null?null:other*contextFactor),rules.mode);
   const floor=aggregate(useDates.map(()=>quantile(recent,.25)??projection),rules.mode);
   const high=aggregate(useDates.map(()=>quantile(recent,.85)??projection),rules.mode);
   const bonuses=cardBonus(card,overrides);
   const bonus=rules.bonus==='divination' ? bonuses.divination : rules.bonus==='classic' ? bonuses.classic : 0;
   if (central==null || bonus==null) return null;
-  return {central:central*(1+bonus),safe:(.65*central+.35*floor)*(1+bonus),upside:Math.max(high,central)*(1+bonus),
+  const standard=central*(1+bonus),contextual=standard*contextFactor;
+  return {central:contextual,standard,expectedGain:contextual-standard,contextFactor,
+    safe:(.65*central+.35*floor)*(1+bonus),upside:Math.max(high,central)*(1+bonus),
     bonuses,gameCount:useDates.length,official:firstInWindow&&Number.isFinite(official),
     classicSource:info.nextClassicFixtureProjectedScore??null,coverage:rules.mode==='single'||Boolean(player?.team)};
 }

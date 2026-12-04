@@ -325,6 +325,13 @@ def build_opportunities(ranked, injuries, matchup):
                                   "reasons":reasons,"matchup":ctx,"recruitability_status":player.get("recruitability_status")})
     return sorted(opportunities, key=lambda x:x["score"], reverse=True)
 
+def sort_high_upside(ranked):
+    """Order candidates by the observed scenario ceiling, then central score."""
+    return sorted(ranked, key=lambda x: (
+        float(x["ceiling"]) if isinstance(x.get("ceiling"), (int, float)) else -1.0,
+        float(x.get("central") or 0.0),
+    ), reverse=True)
+
 def local_game_date(utc_value):
     try:
         return dt.datetime.fromisoformat(utc_value.replace("Z", "+00:00")).astimezone(PARIS).date().isoformat()
@@ -518,7 +525,11 @@ def collect():
     matchup = matchup_context(schedule["games"], tonight, form.get("rows", []), reference)
     opportunities = build_opportunities(ranked, injuries, matchup)
     contextual = {}
-    for x in ranked[:10]:
+    # Evaluate every candidate before selecting the high-upside view.  The
+    # previous implementation contextualised only the central-projection top
+    # ten, which made the "upside" report unable to discover a lower-central
+    # player with a higher verified scenario ceiling.
+    for x in ranked:
         rows = by_name.get((normalize_name(x["name"]), x.get("team")), [])
         ctx = matchup.get("teams", {}).get(x.get("team"), {})
         projected = x.get("projected_minutes")
@@ -552,6 +563,7 @@ def collect():
                                             "components":{"projected_minutes":projected,"production_per_minute":production}}
     ranked.sort(key=lambda x:float(x.get("central") or 0),reverse=True)
     for i,x in enumerate(ranked[:10],1): x["rank"]=i
+    high_upside = sort_high_upside(ranked)
     backtest_rows = [r for r in form.get("rows", []) if r.get("stats")]
     backtest = chronological_backtest(backtest_rows, scoring)
     return {"generated_at":now(),"mode":"ON_DEMAND_READ_ONLY","league_id":LEAGUE_ID,
@@ -578,7 +590,7 @@ def collect():
       "opportunity_engine":{"status":"OK" if opportunities else "NO_QUALIFIED_SIGNAL","items":opportunities[:20]},
       "advanced_projection":{"status":"QUALIFIED_OBSERVED_CONTEXT_WHEN_SAMPLE_PRESENT","method":"projected minutes x observed production/minute with pace, opponent rating and blowout adjustments; no probability claims","candidates":contextual},
       "backtest":backtest,
-      "top10_upside":[{"name":x["name"],"central":x.get("central"),"ceiling":x.get("ceiling"),"status":"ESTIMATE_NOT_CALIBRATED"} for x in ranked[:10]],"top5_opportunities":opportunities[:5],"top3_conditional":opportunities[:3],"watchlist":opportunities[:20],"recruitment_candidates":[],
+      "top10_upside":[{"name":x["name"],"team":x.get("team"),"central":x.get("central"),"ceiling":x.get("ceiling"),"projection_status":x.get("projection_status"),"status":"ESTIMATE_NOT_CALIBRATED"} for x in high_upside[:10]],"top5_opportunities":opportunities[:5],"top3_conditional":opportunities[:3],"watchlist":opportunities[:20],"recruitment_candidates":[],
       "sources":{"league":f"{SLEEPER}/league/{LEAGUE_ID}","rosters":f"{SLEEPER}/league/{LEAGUE_ID}/rosters",
                 "users":f"{SLEEPER}/league/{LEAGUE_ID}/users","catalog":f"{SLEEPER}/players/nba"}}
 

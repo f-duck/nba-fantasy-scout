@@ -116,3 +116,12 @@ def test_backtest_is_point_in_time_and_keeps_players_separate():
     assert result["journeys"] == 60
     assert result["baseline"]["mae"] == 0
     assert result["minutes_rpm"]["mae"] == pytest.approx(0)
+
+
+def test_high_upside_sort_keeps_lower_central_higher_ceiling_candidate():
+    rows = [
+        {"name": "Central", "central": 35, "ceiling": 41},
+        {"name": "Upside", "central": 28, "ceiling": 54},
+        {"name": "No scenario", "central": 40, "ceiling": None},
+    ]
+    assert [row["name"] for row in scout.sort_high_upside(rows)] == ["Upside", "Central", "No scenario"]

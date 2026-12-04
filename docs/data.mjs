@@ -1,6 +1,22 @@
 import { dayInNBA, keyName, parseBox, parseGame, teamCode } from './engines.mjs';
 import { officialReport } from './official-injuries.mjs';
 
+export const DEFAULT_PROFILE=Object.freeze({
+  league:'1411794876525207552',
+  manager:'Yanby',
+  sorare:'fduck',
+});
+
+export function resolveProfile(stored={}) {
+  const {league,manager,sorare}=stored??{};
+  const hasSleeper=typeof league==='string' && /^\d{10,25}$/.test(league) && typeof manager==='string' && manager.trim();
+  return {
+    league:hasSleeper?league:DEFAULT_PROFILE.league,
+    manager:hasSleeper?manager.trim():DEFAULT_PROFILE.manager,
+    sorare:typeof sorare==='string' && /^[a-z0-9][a-z0-9_-]{0,130}$/i.test(sorare)?sorare.toLowerCase():DEFAULT_PROFILE.sorare,
+  };
+}
+
 export const SOURCE = {
   sleeper:'https://api.sleeper.app/v1',
   espn:'https://site.api.espn.com/apis/site/v2/sports/basketball/nba',

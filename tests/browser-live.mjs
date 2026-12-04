@@ -3,11 +3,9 @@
  * playwright/index.mjs when Playwright is installed outside the project.
  */
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
+import {DEFAULT_PROFILE} from '../docs/data.mjs';
 
-const profilePath=new URL('../.local-profile.json',import.meta.url);
-const profile=JSON.parse(await readFile(profilePath,'utf8'));
 const playwright=process.env.NBA_SCOUT_PLAYWRIGHT
   ? pathToFileURL(process.env.NBA_SCOUT_PLAYWRIGHT).href : 'playwright';
 const {chromium,devices}=await import(playwright);
@@ -19,23 +17,22 @@ const critical=[];
 app.on('pageerror',error=>critical.push(error.message));
 
 try {
-  const response=await app.goto(base+'#parametres',{waitUntil:'networkidle'});
+  const response=await app.goto(base,{waitUntil:'domcontentloaded'});
   assert.equal(response.status(),200);
-  await app.getByRole('heading',{name:'Paramètres',exact:true}).waitFor();
-  await app.locator('[name=league]').fill(profile.league);
-  await app.locator('[name=manager]').fill(profile.manager);
-  await app.locator('[name=sorare]').fill(profile.sorare);
-  await app.locator('[name=overrides]').fill('Victor Wembanyama = 15\nMiles Bridges = 15');
-  await app.getByRole('button',{name:'Enregistrer',exact:true}).click();
-  await app.waitForFunction(()=>document.querySelector('#status').textContent.includes('enregistrés'));
-  await app.getByRole('link',{name:'Tableau de bord',exact:true}).click();
-  await app.getByRole('button',{name:'Actualiser',exact:true}).click();
+  await app.getByRole('heading',{name:'Tableau de bord',exact:true}).waitFor();
+  await app.waitForFunction(()=>/\d.*–.*\d/.test(document.querySelector('.score')?.textContent??''),{},{timeout:180000});
   await app.getByRole('button',{name:'Actualiser',exact:true}).waitFor({timeout:180000});
   const refreshStatus=await app.locator('#status').textContent();
   await app.getByRole('link',{name:'Paramètres',exact:true}).click();
   await app.getByRole('heading',{name:'Paramètres',exact:true}).waitFor();
+  assert.equal(await app.locator('[name=league]').inputValue(),DEFAULT_PROFILE.league);
+  assert.equal(await app.locator('[name=manager]').inputValue(),DEFAULT_PROFILE.manager);
+  assert.equal(await app.locator('[name=sorare]').inputValue(),DEFAULT_PROFILE.sorare);
   const sourceProof=await app.getByRole('heading',{name:'Sources et fraîcheur'}).locator('..').textContent();
   if(process.env.NBA_SCOUT_REQUIRE_OFFICIAL_PDF==='1') assert.match(sourceProof,/[1-9]\d* statuts officiels/);
+  await app.locator('[name=overrides]').fill('Victor Wembanyama = 15\nMiles Bridges = 15');
+  await app.getByRole('button',{name:'Enregistrer',exact:true}).click();
+  await app.waitForFunction(()=>document.querySelector('#status').textContent.includes('enregistrés'));
   await app.getByRole('link',{name:'Sleeper',exact:true}).click();
   await app.getByRole('heading',{name:'Mon effectif',exact:true}).waitFor();
   assert.match(await app.locator('summary').allTextContents().then(x=>x.join(' ')),/28 règles/);
@@ -89,13 +86,20 @@ try {
   await app.reload({waitUntil:'domcontentloaded'});
   await app.getByRole('heading',{name:'Sorare NBA',exact:true}).waitFor();
   assert.match(await app.locator('article').first().textContent(),/\d{3,4} cartes/);
+  await app.getByRole('link',{name:'Paramètres',exact:true}).click();
+  await app.getByRole('heading',{name:'Paramètres',exact:true}).waitFor();
+  assert.match(await app.locator('[name=overrides]').inputValue(),/milesbridges = 15/);
   assert.deepEqual(critical,[]);
   const desktop=await browser.newPage({viewport:{width:1440,height:900}});
-  await desktop.goto(base,{waitUntil:'networkidle'});
-  await desktop.getByRole('heading',{name:'Tableau de bord',exact:true}).waitFor();
+  await desktop.goto(base+'#sorare',{waitUntil:'domcontentloaded'});
+  await desktop.getByRole('heading',{name:'Sorare NBA',exact:true}).waitFor();
+  await desktop.getByRole('button',{name:'Actualiser',exact:true}).waitFor({timeout:180000});
+  assert.match(await desktop.locator('article').first().textContent(),/\d{3,4} cartes/);
+  await desktop.getByRole('link',{name:'Sleeper',exact:true}).click();
+  await desktop.getByRole('heading',{name:'Mon effectif',exact:true}).waitFor();
   assert(await desktop.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),'overflow horizontal desktop');
   console.log(JSON.stringify({refreshStatus,sleeper,scoutRows,analysed,inventory:inventory.trim(),offline:true,
-    officialPDF:sourceProof.match(/\d+ statuts officiels/)?.[0]??null,desktop:true,
+    officialPDF:sourceProof.match(/\d+ statuts officiels/)?.[0]??null,desktop:true,autoLoaded:true,customSettingsPreserved:true,
     viewport:await app.evaluate(()=>innerWidth),noPageErrors:true}));
 } finally {
   await browser.close();

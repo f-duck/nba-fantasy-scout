@@ -1,7 +1,7 @@
 import { dayInParis, dayInNBA, nightKey, keyName, evaluatePlayer, chooseOpportunities, cardBonus, cardProjection,
   optimize, resolveCardOverrides } from './engines.mjs';
 import { SOURCE, saved, save, clearCache, inputs, catalog, datesAround, nbaContext, history, mergeGames, sorareGallery,
-  competitions, boardRules, sorarePlayer } from './data.mjs';
+  competitions, boardRules, sorarePlayer, resolveProfile } from './data.mjs';
 
 const view=document.querySelector('#view'), status=document.querySelector('#status'), refreshButton=document.querySelector('#refresh');
 const esc=value=>String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
@@ -46,7 +46,7 @@ function refreshLabel() {
 const leagueKey=()=>profile.league&&profile.manager?`sleeper:${profile.league}:${keyName(profile.manager)}`:null;
 const galleryKey=()=>profile.sorare?`sorare:${profile.sorare}`:null;
 async function restore() {
-  profile=await saved('profile')??{};
+  profile=resolveProfile(await saved('profile'));
   overrides=await saved('bonus-overrides')??{};
   rulesUI={...DEFAULT_RULES,...await saved('sorare-form')};
   watch=await saved('watch')??[];
@@ -67,14 +67,19 @@ async function refresh(scope=currentView()) {
   };
   try {
     const wantSleeper=scope!=='sorare', wantSorare=scope==='accueil'||scope==='sorare';
+    const sleeperCacheKey=leagueKey(), sorareCacheKey=galleryKey();
     const tasks=[
       update('Calendrier','calendar',datesAround(),v=>calendar=v),
       update('Contexte NBA','nba',nbaContext().then(v=>{if(v.incomplete&&nba.retrievedAt) throw new Error('Résultat précédent conservé');return v;}),v=>nba=v),
       update('Catalogue','catalog',catalog(),v=>players=v.players),
     ];
-    if(wantSleeper&&leagueKey()) tasks.push(update('Sleeper',leagueKey(),inputs(profile),v=>league=v));
+    if(wantSleeper&&sleeperCacheKey) tasks.push(update('Sleeper',sleeperCacheKey,inputs(profile),v=>{
+      if(sleeperCacheKey===leagueKey()) league=v;
+    }));
     if(wantSorare) tasks.push(update('Compétitions','sorare-boards',competitions(),v=>sorare=v));
-    if(wantSorare&&galleryKey()) tasks.push(update('Galerie',galleryKey(),sorareGallery(profile.sorare,count=>message(`Sorare · ${count} cartes récupérées…`)),v=>gallery=v));
+    if(wantSorare&&sorareCacheKey) tasks.push(update('Galerie',sorareCacheKey,sorareGallery(profile.sorare,count=>message(`Sorare · ${count} cartes récupérées…`)),v=>{
+      if(sorareCacheKey===galleryKey()) gallery=v;
+    }));
     await Promise.all(tasks);
     if(wantSleeper&&calendar.games?.length) {
       const selected=horizonGames('tonight');
@@ -91,7 +96,10 @@ async function refresh(scope=currentView()) {
     if(calendar.missing?.length) errors.push(`Calendrier partiel (${calendar.missing.length} dates)`);
     if(recent.errors) errors.push(`${recent.errors} boxscores indisponibles`);
     message(errors.length?errors.join(' · '):'Sources actualisées.',!!errors.length);
-  } finally {refreshRunning=false;refreshLabel();render();}
+  } finally {
+    refreshRunning=false;refreshLabel();
+    if(!view.contains(document.activeElement)||!document.activeElement?.matches('input, select, textarea')) render();
+  }
 }
 
 function horizonGames(horizon) {
@@ -484,7 +492,7 @@ view.addEventListener('submit',async event=>{
       corrected[candidate.includes('-')&&!candidate.includes(' ')?candidate:keyName(candidate)]=Number(match[2].replace(',','.'))/100;
     }
     const oldLeague=leagueKey(), oldGallery=galleryKey();
-    profile=next;overrides=corrected;
+    profile=resolveProfile(next);overrides=corrected;
     if(oldLeague!==leagueKey()) league=await saved(leagueKey());
     if(oldGallery!==galleryKey()) gallery=await saved(galleryKey());
     searchRows=[];lineupResults=[];
@@ -557,3 +565,8 @@ refreshButton.addEventListener('click',()=>refresh());
 addEventListener('hashchange',()=>{render();window.scrollTo(0,0);});
 await restore();render();
 if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(()=>{});
+if(navigator.onLine) void refresh('accueil');
+else {
+  message('Hors ligne · dernier résultat disponible.');
+  addEventListener('online',()=>void refresh('accueil'),{once:true});
+}

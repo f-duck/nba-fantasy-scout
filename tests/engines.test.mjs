@@ -4,6 +4,16 @@ import { dayInParis, nightKey, fantasy, parseBox, evaluatePlayer, optimize, card
   aggregate, cardProjection, resolveCardOverrides } from '../docs/engines.mjs';
 import { handle, reportDate } from '../edge/worker.mjs';
 import { parseOfficialReport } from '../docs/official-injuries.mjs';
+import { DEFAULT_PROFILE, resolveProfile } from '../docs/data.mjs';
+
+test('new and unconfigured devices get the preset; existing alternate accounts survive',()=>{
+  assert.deepEqual(resolveProfile(),DEFAULT_PROFILE);
+  assert.deepEqual(resolveProfile({league:'',manager:'',sorare:''}),DEFAULT_PROFILE);
+  assert.deepEqual(resolveProfile({league:'1234567890',manager:'Other',sorare:'Example'}),
+    {league:'1234567890',manager:'Other',sorare:'example'});
+  assert.deepEqual(resolveProfile({manager:'Only manager',sorare:'Other'}),
+    {...DEFAULT_PROFILE,sorare:'other'});
+});
 
 test('France overnight date remains attached to previous scouting evening',()=>{
   assert.equal(dayInParis('2026-12-05T00:30:00Z'),'2026-12-05');

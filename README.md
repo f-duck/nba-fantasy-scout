@@ -4,9 +4,9 @@ PWA en français pour analyser Sleeper et Sorare, en lecture seule. La version p
 
 ## Utilisation
 
-Ouvrir https://f-duck.github.io/nba-fantasy-scout/ dans Safari. Enregistrer l’identifiant de ligue, le nom du manager et le pseudo Sorare dans **Paramètres**, puis utiliser **Actualiser**. Dans Safari sur iPhone/iPad, choisir **Partager → Ajouter à l’écran d’accueil**. Sur Mac, choisir **Fichier → Ajouter au Dock**.
+Ouvrir https://f-duck.github.io/nba-fantasy-scout/ dans Safari. Les comptes publics Sleeper et Sorare préconfigurés se chargent à l’ouverture quand l’appareil est connecté. **Actualiser** reste disponible. Dans Safari sur iPhone/iPad, choisir **Partager → Ajouter à l’écran d’accueil**. Sur Mac, choisir **Fichier → Ajouter au Dock**.
 
-L’application conserve les paramètres, les résultats valides et les boxscores terminés dans IndexedDB sur l’appareil. Le service worker met en cache l’interface. Les données sont séparées par compte de plateforme. Un profil de navigateur neuf commence sans réglages. La réinitialisation de l’app efface les données de ce navigateur.
+L’application conserve les paramètres, les résultats valides et les boxscores terminés dans IndexedDB sur l’appareil. Le service worker met en cache l’interface. Les données sont séparées par compte de plateforme. Un navigateur neuf utilise les comptes préconfigurés. Les modifications de **Paramètres** restent locales et les favoris, filtres Sorare et corrections restent personnalisables. La réinitialisation restaure les comptes préconfigurés.
 
 ## Architecture et sources
 
